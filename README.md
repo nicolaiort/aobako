@@ -187,3 +187,7 @@ tests/kind.sh s3
 The scripts require Bash, Podman, kind, kubectl, Helm, Go, Node.js, Python 3, OpenSSL and curl with SigV4 support. Each creates and removes an isolated kind cluster. The disk test uses local login and a PVC. The S3 test runs two replicas with PostgreSQL, MinIO and Dex, signs in through OIDC and checks concurrent writes, access controls and revocation across both pods. It uses ports 15556, 19081, 19082 and 19900 in addition to the dashboard port (18081 by default). Override `PORT`, `MINIO_IMAGE` or the Chromium executable `CHROME` as needed.
 
 Playwright tests upload, JavaScript execution on a subdomain, replacement, search, mobile layout, deletion and logout via port forwarding. Set `SCREENSHOTS=1` on the S3 test to regenerate the README images. The fixture credentials and HTTP issuer are for disposable clusters only.
+
+## License
+
+Aobako is licensed under the [Apache License, Version 2.0](LICENSE). Copyright © 2026 Nicolai Ort.

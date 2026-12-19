@@ -2,4 +2,6 @@
 !*.go
 !go.mod
 !go.sum
+!LICENSE
+!NOTICE
 !web/

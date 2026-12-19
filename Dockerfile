@@ -6,6 +6,7 @@ COPY *.go ./
 COPY web web
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /aobako .
 FROM scratch
+COPY LICENSE NOTICE /usr/share/licenses/aobako/
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /aobako /aobako
 USER 10001:10001

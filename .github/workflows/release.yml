@@ -37,6 +37,7 @@ jobs:
           charts="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts"
           sed -i "s|^image: .*|image: $image:$version|" chart/values.yaml
           helm lint chart --set ingress.enabled=true
+          cp LICENSE NOTICE chart/
           helm package chart --version "$version" --app-version "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image=$image" >> "$GITHUB_OUTPUT"
