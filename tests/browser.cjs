@@ -111,6 +111,25 @@ sys.stdout.buffer.write(b.getvalue())
     await page.click(".danger");
     await row.waitFor({ state: "detached" });
     assert.equal((await preview.reload()).status(), 404);
+    await page.setViewportSize({ width: 1360, height: 950 });
+    await page.click("#team");
+    await page.fill("#create input", "Studio");
+    await page.click("#create .primary");
+    await page.waitForSelector('h1:text("Studio")');
+    await page.click("#manage");
+    await page.fill('[data-action="add"] input', "local:alex");
+    await page.click('[data-action="add"] button');
+    await page.waitForSelector("#people button");
+    await page.fill('[data-action="issue"] input', "PR automation");
+    await page.click('[data-action="issue"] button');
+    await page.waitForSelector("#keys button");
+    assert((await page.inputValue("#secret input")).startsWith("ab_"));
+    await page.click("#settings .cancel");
+    await page.click("#manage");
+    await shot("team");
+    await page.click("#keys button");
+    await page.waitForSelector("#keys button", { state: "detached" });
+    await page.click("#settings .cancel");
     await page.click(".plain");
     await page.waitForSelector("input[name=user]");
     assert.equal(

@@ -18,12 +18,13 @@ cleanup() {
 }
 trap cleanup EXIT
 kind create cluster --name "$name" --kubeconfig "$KUBECONFIG"
+kubectl wait --for=create serviceaccount/default --timeout=90s
 load_image() {
   podman image exists "$1" || podman pull "$1"
   podman save "$1" | podman exec -i "$name-control-plane" ctr -n k8s.io images import - >/dev/null
 }
 forward() {
-  kubectl port-forward "svc/$1" "$2" >"$work/$1.log" 2>&1 &
+  kubectl port-forward "${3:-svc}/$1" "$2" >"$work/$1.log" 2>&1 &
   local pid=$!
   for _ in {1..100}; do
     kill -0 "$pid" || break
@@ -36,6 +37,9 @@ forward() {
 load_image localhost/aobako:dev
 values=()
 if [[ "$mode" == s3 ]]; then
+  pg=docker.io/library/postgres:17-alpine
+  load_image "$pg"
+  kubectl run pg --image="$pg" --env=POSTGRES_PASSWORD="$TEST_PASSWORD" --expose --port=5432
   minio=${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
   dex=ghcr.io/dexidp/dex:v2.44.0
   load_image "$minio"
@@ -61,14 +65,23 @@ YAML
   kubectl create configmap dex --from-file="$work/dex.yaml"
   kubectl run dex --image="$dex" --expose --port=5556 --overrides='{"spec":{"volumes":[{"name":"cfg","configMap":{"name":"dex"}}],"containers":[{"name":"dex","image":"ghcr.io/dexidp/dex:v2.44.0","args":["dex","serve","/cfg/dex.yaml"],"ports":[{"containerPort":5556}],"volumeMounts":[{"name":"cfg","mountPath":"/cfg"}]}]}}'
   kubectl wait --for=condition=ready pod/dex pod/minio --timeout=90s
+  kubectl wait --for=condition=ready pod/pg --timeout=90s
   forward minio 19900:9000
   forward dex 15556:5556
   curl -fsS --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 -u minioadmin:minioadmin -X PUT http://127.0.0.1:19900/previews
   export DEX_MAP='MAP dex.default.svc.cluster.local:5556 127.0.0.1:15556'
-  values=(--set storage.s3Bucket=previews --set env.S3_ENDPOINT=http://minio:9000 --set env.S3_REGION=us-east-1 --set env.OIDC_ISSUER=http://dex.default.svc.cluster.local:5556 --set env.OIDC_CLIENT_ID=aobako --set env.OIDC_EMAILS=preview@example.com)
+  values=(--set replicaCount=2 --set env.INITIAL_OWNER=oidc:preview@example.com --set storage.s3Bucket=previews --set env.S3_ENDPOINT=http://minio:9000 --set env.S3_REGION=us-east-1 --set env.OIDC_ISSUER=http://dex.default.svc.cluster.local:5556 --set env.OIDC_CLIENT_ID=aobako --set env.OIDC_EMAILS=preview@example.com)
 fi
-kubectl create secret generic aobako --from-literal=LOCAL_PASSWORD_HASH="$hash" --from-literal=API_TOKEN="$API_TOKEN" --from-literal=S3_ACCESS_KEY=minioadmin --from-literal=S3_SECRET_KEY=minioadmin --from-literal=OIDC_CLIENT_SECRET=test-client
+kubectl create secret generic aobako --from-literal=LOCAL_USERS="{\"alex\":\"$hash\"}" \
+  --from-literal=DATABASE_URL="$(if [[ $mode == s3 ]]; then echo "postgres://postgres:$TEST_PASSWORD@pg:5432/postgres?sslmode=disable"; fi)" \
+  --from-literal=LOCAL_PASSWORD_HASH="$hash" --from-literal=API_TOKEN="$API_TOKEN" --from-literal=S3_ACCESS_KEY=minioadmin --from-literal=S3_SECRET_KEY=minioadmin --from-literal=OIDC_CLIENT_SECRET=test-client
 helm install aobako chart --set baseURL="$BASE_URL" "${values[@]}"
 kubectl rollout status deployment/aobako --timeout=90s
 forward aobako "$port:80"
 node tests/browser.cjs
+if [[ "$mode" == s3 ]]; then
+  read -ra pods <<< "$(kubectl get pods -l app.kubernetes.io/instance=aobako -o jsonpath='{.items[*].metadata.name}')"
+  forward "${pods[0]}" 19081:8080 pod
+  forward "${pods[1]}" 19082:8080 pod
+  python3 tests/replicas.py
+fi
