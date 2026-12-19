@@ -126,6 +126,12 @@ curl -fsS -X PUT -H "Authorization: Bearer $API_TOKEN" \
   "$BASE_URL/api/sites/pr-42/footer"
 ```
 
+## Dependency updates
+
+[Renovate](renovate.json) opens pull requests for Go modules, container images, GitHub Actions and the Playwright version in the test instructions. Updates require manual review and merge. The [workflow](.github/workflows/renovate.yml) runs at 04:00 UTC every weekday and can also be started manually.
+
+To run it in a fork, install a GitHub App with write access to contents, issues, pull requests and workflows. Configure the Actions secrets `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`. The app token is scoped to the current repository.
+
 ## Releases
 
 A stable Git tag such as `v1.2.3` or `1.2.3` triggers the [release workflow](.github/workflows/release.yml). Published GitHub Releases also trigger it, including prerelease versions such as `v1.2.3-rc.1`. Existing artifacts are skipped. The workflow uses the repository token with package write permission.
