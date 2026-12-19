@@ -1,0 +1,19 @@
+image: localhost/aobako:dev
+baseURL: https://preview.example.com
+existingSecret: aobako
+storage:
+  size: 5Gi
+  className: ""
+  s3Bucket: ""
+env: {}
+ingress:
+  enabled: false
+  className: ""
+  tlsSecret: ""
+  annotations: {}
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    memory: 768Mi

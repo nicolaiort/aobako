@@ -1,0 +1,33 @@
+{{- if .Values.ingress.enabled }}
+{{- $host := (urlParse .Values.baseURL).hostname }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.ingress.tlsSecret }}
+  tls:
+    - hosts: [{{ $host | quote }}, "*.{{ $host }}"]
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    {{- range list $host (printf "*.%s" $host) }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $.Release.Name }}
+                port:
+                  number: 80
+    {{- end }}
+{{- end }}
