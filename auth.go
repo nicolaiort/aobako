@@ -54,15 +54,18 @@ func (a *auth) setup(ctx context.Context, base string) error {
 	}
 	return nil
 }
+
 func (a *auth) cookie(w http.ResponseWriter, name, value string, seconds int) {
 	http.SetCookie(w, &http.Cookie{Name: a.cookieName(name), Value: value, Path: "/", HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode, MaxAge: seconds})
 }
+
 func (a *auth) cookieName(n string) string {
 	if a.secure {
 		return "__Host-" + n
 	}
 	return n
 }
+
 func (a *auth) login(w http.ResponseWriter, r *http.Request, user string) {
 	id := rand.Text()
 	a.mu.Lock()
@@ -76,6 +79,7 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request, user string) {
 	a.cookie(w, "session", id, 43200)
 	http.Redirect(w, r, "/", 303)
 }
+
 func (a *auth) identity(r *http.Request) string {
 	c, err := r.Cookie(a.cookieName("session"))
 	if err != nil {
@@ -89,6 +93,7 @@ func (a *auth) identity(r *http.Request) string {
 	}
 	return ""
 }
+
 func (a *auth) api(r *http.Request) bool {
 	h := r.Header.Get("Authorization")
 	if h != "" {
@@ -96,6 +101,7 @@ func (a *auth) api(r *http.Request) bool {
 	}
 	return a.identity(r) != "" && (r.Method == "GET" || r.Header.Get("X-Aobako") == "1")
 }
+
 func (a *auth) routes(m *http.ServeMux, base string) {
 	slots := make(chan struct{}, 4)
 	m.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) {

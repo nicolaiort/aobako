@@ -33,6 +33,7 @@ func env(k, d string) string {
 	}
 	return d
 }
+
 func required(k string) string {
 	v := os.Getenv(k)
 	if v == "" {
@@ -46,6 +47,7 @@ type app struct {
 	auth
 	base    *url.URL
 	uploads chan struct{}
+	reads   chan struct{}
 }
 
 func main() {
@@ -73,7 +75,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	a := &app{catalog: c, base: base, uploads: make(chan struct{}, 1)}
+	a := &app{catalog: c, base: base, uploads: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err = a.setup(ctx, base.String()); err != nil {
@@ -89,6 +91,7 @@ func main() {
 	log.Printf("Serving %s", base)
 	log.Fatal(s.ListenAndServe())
 }
+
 func (a *app) handler() http.Handler {
 	m := http.NewServeMux()
 	a.routes(m, a.base.String())
@@ -101,20 +104,17 @@ func (a *app) handler() http.Handler {
 	})
 	m.HandleFunc("GET /api/sites", a.list)
 	m.HandleFunc("PUT /api/sites/{name}", a.publish)
+	m.HandleFunc("POST /api/sites", a.publish)
 	m.HandleFunc("DELETE /api/sites/{name}", a.deleteSite)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path == "/healthz" && r.Host != a.base.Host && !strings.HasSuffix(r.Host, "."+a.base.Host) {
+		if r.URL.Path == "/healthz" && !strings.HasSuffix(r.Host, "."+a.base.Host) {
 			w.WriteHeader(200)
 			return
 		}
 		if !strings.EqualFold(r.Host, a.base.Host) {
 			a.preview(w, r)
-			return
-		}
-		if r.URL.Path == "/healthz" {
-			w.WriteHeader(200)
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
@@ -126,6 +126,7 @@ func (a *app) handler() http.Handler {
 		m.ServeHTTP(w, r)
 	})
 }
+
 func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" && r.Method != "HEAD" {
 		http.Error(w, "Method not allowed", 405)
@@ -139,6 +140,12 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/")
 	if strings.HasSuffix(r.URL.Path, "/") {
 		p += "index.html"
+	}
+	select {
+	case a.reads <- struct{}{}:
+		defer func() { <-a.reads }()
+	case <-r.Context().Done():
+		return
 	}
 	a.RLock()
 	s, ok := a.Sites[name]
@@ -154,24 +161,32 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	if r.Header.Get("Service-Worker") == "script" {
+		http.Error(w, "Service workers disabled on reusable origins", 403)
+		return
+	}
 	if ct := mime.TypeByExtension(path.Ext(p)); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
 	http.ServeContent(w, r, p, time.Time{}, bytes.NewReader(b))
 }
+
 func respond(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(v)
 }
+
 func storageError(w http.ResponseWriter, err error) {
 	log.Print(err)
 	http.Error(w, "Storage unavailable", 503)
 }
+
 func (a *app) public(s Site) Site {
 	s.Paths = nil
 	s.URL = a.base.Scheme + "://" + s.Name + "." + a.base.Host
 	return s
 }
+
 func (a *app) list(w http.ResponseWriter, r *http.Request) {
 	sites := []Site{}
 	a.RLock()
@@ -184,6 +199,7 @@ func (a *app) list(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(sites, func(i, j int) bool { return sites[i].Updated.After(sites[j].Updated) })
 	respond(w, sites)
 }
+
 func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
 	n := r.PathValue("name")
 	a.Lock()
@@ -198,6 +214,7 @@ func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(204)
 }
+
 func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 	select {
 	case a.uploads <- struct{}{}:
@@ -207,16 +224,28 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := r.PathValue("name")
+	if r.Method == "POST" {
+		n = "p-" + strings.ToLower(rand.Text()[:12])
+	}
 	if !slug.MatchString(n) {
 		http.Error(w, "Use a lowercase DNS label", 400)
 		return
 	}
-	s := Site{Name: n, Revision: rand.Text(), Paths: map[string]bool{}}
-	ttl, err := time.ParseDuration(r.URL.Query().Get("ttl"))
-	if r.URL.Query().Get("ttl") == "" {
-		ttl = 0
-		err = nil
+	if r.Header.Get("If-None-Match") == "*" {
+		a.RLock()
+		current, exists := a.Sites[n]
+		a.RUnlock()
+		if exists && !current.expired() {
+			http.Error(w, "Preview already exists", 412)
+			return
+		}
 	}
+	s := Site{Name: n, Revision: rand.Text(), Paths: map[string]bool{}}
+	duration := r.URL.Query().Get("ttl")
+	if duration == "" {
+		duration = "0"
+	}
+	ttl, err := time.ParseDuration(duration)
 	if err != nil || ttl < 0 {
 		http.Error(w, "Invalid TTL", 400)
 		return

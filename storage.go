@@ -46,6 +46,7 @@ func (d disk) write(_ context.Context, k string, b []byte) error {
 	}
 	return os.Rename(tmp, p)
 }
+
 func (d disk) remove(_ context.Context, k string) error {
 	err := os.Remove(d.file(k))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -71,13 +72,16 @@ func (b bucket) read(ctx context.Context, k string) ([]byte, error) {
 	}
 	return data, err
 }
+
 func (b bucket) write(ctx context.Context, k string, data []byte) error {
 	_, err := b.client.PutObject(ctx, b.name, k, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{})
 	return err
 }
+
 func (b bucket) remove(ctx context.Context, k string) error {
 	return b.client.RemoveObject(ctx, b.name, k, minio.RemoveObjectOptions{})
 }
+
 func storage() store {
 	name := os.Getenv("S3_BUCKET")
 	if name == "" {
@@ -102,7 +106,7 @@ type Site struct {
 	Files    int
 	Bytes    int
 	Revision string
-	Paths    map[string]bool
+	Paths    map[string]bool `json:",omitempty"`
 }
 type index struct {
 	Sites map[string]Site
@@ -130,9 +134,11 @@ func openCatalog(s store) (*catalog, error) {
 	}
 	return c, nil
 }
+
 func key(rev, path string) string {
 	return "objects/" + rev + "-" + fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
 }
+
 func (c *catalog) save(ctx context.Context) error {
 	b, err := json.Marshal(c.index)
 	if err != nil {
@@ -162,6 +168,7 @@ func (c *catalog) replace(ctx context.Context, name string, next *Site) error {
 	}
 	return nil
 }
+
 func (s Site) expired() bool { return s.Expires != nil && !time.Now().Before(*s.Expires) }
 func (c *catalog) clean() {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -192,6 +199,7 @@ func (c *catalog) clean() {
 		log.Print(err)
 	}
 }
+
 func unpack(b []byte) (map[string][]byte, error) {
 	z, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	if err != nil || len(z.File) > 2000 {
