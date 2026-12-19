@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aobako · Preview hosting</title><link rel="stylesheet" href="/web/style.css"><link rel="icon" href="/web/box.svg"><script defer src="/web/app.js"></script></head>
+<body>
+<header><nav><a class="brand" href="/"><img src="/web/box.svg" width="36" alt="">aobako</a>
+{{if .User}}<div class="account"><span class="avatar"></span><span>{{.User}}</span><form action="/auth/logout" method="post"><button class="plain">Sign out</button></form></div>{{end}}</nav></header>
+{{if .User}}
+<main>
+<section class="hero"><small>PREVIEW HOSTING</small><h1>Your previews</h1><p>Publish a static site to <b>*.{{.Domain}}</b></p>
+<button id="new" class="primary"><span>＋</span> New preview</button></section>
+<div class="tools"><h2>Deployments <output>0</output></h2><label class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" placeholder="Search previews" aria-label="Search previews"></label></div>
+<section class="table"><div class="row heading"><span>Preview</span><span>Size</span><span>Updated</span><span>Expires</span><span>Actions</span></div>
+<div id="sites" aria-live="polite">Loading…</div></section>
+<footer>Public links · Anyone with the URL can view a preview.</footer>
+</main>
+<template id="row"><article class="row">
+<div class="name"><span class="tile"></span><div><a target="_blank" rel="noopener noreferrer"></a><div class="url"></div></div></div>
+<div class="size"></div><time></time><span class="expiry"></span>
+<div class="actions"><button aria-label="Copy URL" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4Q15 2 13 2H5Q2 2 2 5V13Q2 15 5 15"/></svg></button>
+<button aria-label="Replace" title="Replace"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg></button>
+<button aria-label="Delete" title="Delete"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button></div></article></template>
+<dialog id="upload"><form id="publish"><h2>New preview</h2>
+<label>Subdomain<input name="slug" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="feature-42"></label>
+<p id="destination"></p>
+<label class="drop"><strong>Choose a ZIP or drop it here</strong><span>index.html at the root · 64 MiB max</span><input type="file" name="archive" accept=".zip" required></label>
+<label>Expires after<select name="ttl"><option value="24h">1 day</option><option value="168h" selected>7 days</option><option value="720h">30 days</option><option value="0">Never</option></select></label>
+<p class="error" role="alert"></p><div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Publish preview</button></div></form></dialog>
+<dialog id="remove"><h2>Delete preview?</h2><p></p><div class="buttons"><button class="cancel">Cancel</button><button class="danger">Delete preview</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+{{else}}
+<main class="login"><div class="scene"></div><section>
+<h1>Sign in</h1><p>Manage your static previews.</p>
+{{if .Error}}<p class="error" role="alert">Sign-in failed. Check your credentials and access.</p>{{end}}
+{{if .Local}}<form method="post" action="/auth/login">
+<label>Username<input name="user" autocomplete="username" required></label>
+<label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+<button class="primary">Sign in</button></form>{{end}}
+{{if .OIDC}}<a class="button" href="/auth/oidc">Continue with OpenID Connect</a>{{end}}
+</section></main>
+{{end}}</body></html>

@@ -1,0 +1,90 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f7f9fc;color:#17294a;font:15px/1.5 system-ui,sans-serif}
+header{background:white;border-bottom:1px solid #e1e7f0}
+nav,main{width:min(1100px,92%);margin:auto}
+nav,.brand,.account,.tools,.search,.actions,.name,.buttons{display:flex;align-items:center;gap:12px}
+nav,.tools{justify-content:space-between}
+nav{height:76px}
+.brand{font-size:26px;font-weight:780;letter-spacing:-1.3px;color:#112c61;text-decoration:none}
+.account,.plain{font-size:14px}
+.avatar,.tile{display:grid;place-items:center;background:#e6eeff;color:#2459ba;font-weight:650;width:34px;height:34px;border-radius:50%}
+button,.button,input,select{font:inherit;border:1px solid #d6deea;border-radius:9px;padding:10px 15px;background:white;color:inherit}
+button,.button{cursor:pointer;font-size:14px;font-weight:600;text-align:center;text-decoration:none;transition:background .15s}
+button:hover,.button:hover{background:#edf3ff}
+button:disabled{opacity:.55}
+.plain,.actions button{border:0;color:#586982}
+.primary{background:#2359dc;color:white;border:0;padding:12px 19px;box-shadow:0 2px 4px #163a7c22}
+.primary:hover{background:#1744bc}
+.primary span{font-size:19px;line-height:1;vertical-align:-1px;margin-right:3px}
+.hero,.scene{background:#e6f3ff url(/web/coast.svg) right center/auto 100% no-repeat}
+.hero{margin:36px 0;padding:36px 42px;border-radius:20px;box-shadow:inset 0 0 0 1px #134b8310}
+small{font-size:11px;color:#2359bb;font-weight:750;letter-spacing:2px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(32px,4vw,42px);line-height:1.2;letter-spacing:-1.8px;margin:6px 0 8px}
+p,footer,.url,time,.size,.drop span{color:#5d708c}
+.hero p{margin-bottom:23px;color:#395471}
+h2{font-size:21px;letter-spacing:-.7px}
+output,.expiry{border-radius:20px;font-size:13px;font-weight:550;padding:4px 10px;background:#edf1f7;color:#52637d;letter-spacing:0}
+output{margin-left:6px;vertical-align:2px}
+.search{background:white;border:1px solid #dce2eb;border-radius:10px;gap:6px;padding-left:13px;color:#71829a}
+.search input{border:none;font-size:14px;width:210px;padding-left:3px}
+.table,dialog,.login{border:1px solid #dfe5ef;background:white;border-radius:16px;box-shadow:0 3px 8px #18346305;overflow:hidden}
+.table{margin-top:16px}
+.row{display:grid;grid-template-columns: minmax(0,2.4fr) 1fr 1fr .95fr 118px;align-items:center;gap:12px;padding:19px 24px;font-size:14px}
+.heading{padding-block:14px;color:#677991;background:#f1f5fb;font-size:12px;font-weight:600}
+article{border-top:1px solid #e7ecf4}
+article:hover{background:#fafcff}
+.tile{border-radius:11px;width:42px;height:42px;flex-shrink:0;font-size:18px}
+article:nth-child(3n+2) .tile{color:#167c75;background:#def6f0}
+article:nth-child(3n) .tile{color:#8456c7;background:#f1eafe}
+.name div,.name{min-width:0}
+.name a,.url{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name a{color:inherit;text-decoration:none;font-size:15px;font-weight:650}
+.name a:after{content:" ↗";color:#8395b2}
+.name a:hover{color:#2359dc}
+.url,footer,.drop span{font-size:13px}
+.expiry{justify-self:start;background:#e5f7f0;color:#107660}
+.expiry.soon{background:#fff1dc;color:#975500}
+.actions{gap:4px}
+.actions button{padding:9px;background:transparent}
+.actions button:hover{background:#e6efff;color:#285ecb}
+.actions button:last-child:hover,.error{color:#be3546}
+.actions svg{display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px}
+footer{padding:18px 0}
+.empty{text-align:center;padding:50px 10px}
+dialog{padding:30px;width:min(460px,94%);color:inherit;overflow:auto}
+dialog::backdrop{background:#0b24475c;backdrop-filter:blur(3px)}
+dialog p{overflow-wrap:anywhere;font-size:14px;margin-top:8px}
+form label{display:block;font-size:14px;font-weight:550;margin-top:18px}
+label input,label select,.login button,.login .button{display:block;width:100%;margin-top:6px;font-weight:400}
+.search input{margin:0}
+.drop{position:relative;text-align:center;background:#f2f7ff;border:2px dashed #afc8f6;padding:25px 8px;border-radius:12px;color:#2359bb;overflow-wrap:anywhere}
+.drop span{display:block;font-weight:400;margin-top:5px}
+.drop input{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer;margin:0}
+.drop:focus-within{outline:2px solid blue}
+.buttons{justify-content:flex-end;margin-top:24px}
+.danger{background:#bf314b;color:white}
+.danger:hover{background:#952239}
+.login{max-width:430px;margin:7vh auto}
+.scene{height:150px}
+.login section{padding:26px 36px 36px}
+.login h1{font-size:30px}
+.login button,.login .button{margin-top:20px;font-weight:600}
+#toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);background:#162c52;color:white;padding:13px 22px;border-radius:12px}
+@media(max-width:980px){
+.hero{background-size:65% auto;background-position:right bottom}
+.row{grid-template-columns:minmax(0,2fr) 1fr 1fr 118px}
+.row>:nth-child(2){display:none}
+}
+@media(max-width:740px){
+.account span{display:none}
+.hero{margin:20px 0;padding:24px 22px 110px;background-size:100% auto}
+.hero p{font-size:13px;overflow-wrap:anywhere}
+.tools{align-items:stretch;flex-direction:column}
+.row{grid-template-columns:minmax(0,1fr) auto;padding:16px;gap:8px}
+.heading,.row time{display:none}
+.expiry{grid-row:2;margin-left:53px}
+.actions{grid-column:2;grid-row:1/3;gap:0}
+.actions button{padding:7px}
+.login section{padding:22px}
+}
