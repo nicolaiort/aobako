@@ -23,6 +23,7 @@
 <div class="size"></div><time></time><span class="expiry"></span>
 <div class="actions"><button aria-label="Copy URL" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4Q15 2 13 2H5Q2 2 2 5V13Q2 15 5 15"/></svg></button>
 <button aria-label="Replace" title="Replace"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg></button>
+<button aria-label="Edit footer" title="Edit footer"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18M8 17h8"/></svg></button>
 <button aria-label="Delete" title="Delete"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button></div></article></template>
 <dialog id="settings">
 <h2>Manage access</h2><p id="identity"></p>
@@ -45,6 +46,14 @@
 <label class="drop"><strong>Choose a ZIP or drop it here</strong><span>index.html at the root · 64 MiB max</span><input type="file" name="archive" accept=".zip" required></label>
 <label>Expires after<select name="ttl"><option value="24h">1 day</option><option value="168h" selected>7 days</option><option value="720h">30 days</option><option value="0">Never</option></select></label>
 <p class="error" role="alert"></p><div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Publish preview</button></div></form></dialog>
+<dialog id="footer-editor"><form id="edit-footer">
+<h2>Edit footer</h2><p id="footer-site"></p>
+<label>Project Markdown<textarea rows="5" maxlength="4096" name="markdown" placeholder="Leave empty to use the default"></textarea></label>
+<p>Use [label](https://example.com) for links. Changes apply to all HTML pages and survive new uploads.</p>
+<details><summary>Default footer</summary>{{if .Footer}}<div class="legal">{{.Footer}}</div>{{else}}<p>No default configured.</p>{{end}}</details>
+<p role="alert"></p>
+<div class="buttons"><button type="button" id="inherit">Use default</button><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div>
+</form></dialog>
 <dialog id="remove"><h2>Delete preview?</h2><p></p><div class="buttons"><button class="cancel">Cancel</button><button class="danger">Delete preview</button></div></dialog>
 <div id="toast" role="status" hidden></div>
 {{else}}
@@ -57,4 +66,6 @@
 <button class="primary">Sign in</button></form>{{end}}
 {{if .OIDC}}<a class="button" href="/auth/oidc">Continue with OpenID Connect</a>{{end}}
 </section></main>
-{{end}}</body></html>
+{{end}}
+{{if .Footer}}<footer class="legal" data-aobako-footer>{{.Footer}}</footer>{{end}}
+</body></html>

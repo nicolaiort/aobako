@@ -80,7 +80,7 @@ if ($("#sites")) {
         find(".expiry").title = new Date(site.Expires).toLocaleString();
         find(".expiry").classList.toggle("soon", left < 86400000);
       }
-      const [copy, replace, del] = row.querySelectorAll("button");
+      const [copy, replace, footer, del] = row.querySelectorAll("button");
       copy.onclick = async () => {
         try {
           await navigator.clipboard.writeText(site.URL);
@@ -90,6 +90,7 @@ if ($("#sites")) {
         }
       };
       replace.onclick = () => openUpload(site.Name);
+      footer.onclick = () => editFooter(site);
       del.onclick = () => {
         $("#remove p").textContent =
           site.Name + " will go offline immediately. This cannot be undone.";
@@ -125,6 +126,39 @@ if ($("#sites")) {
     } catch (e) {
       $("#sites").textContent = "Failed to load previews. " + e.message;
     }
+  }
+  function editFooter(site) {
+    const dialog = $("#footer-editor");
+    const editor = $("#edit-footer");
+    const field = editor.elements.markdown;
+    const message = editor.querySelector('[role="alert"]');
+    $("#footer-site").textContent = new URL(site.URL).host;
+    field.value = site.FooterMarkdown || "";
+    message.textContent = "";
+    $("#inherit").onclick = () => {
+      field.value = "";
+      editor.querySelector("details").open = true;
+    };
+    editor.onsubmit = async (event) => {
+      event.preventDefault();
+      const save = editor.querySelector(".primary");
+      save.disabled = true;
+      try {
+        await api("/" + site.Name + "/footer", {
+          method: "PUT",
+          headers: { "Content-Type": "text/markdown; charset=utf-8" },
+          body: field.value,
+        });
+        dialog.close();
+        await refresh();
+        notify("Footer saved");
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
   }
   function openUpload(name = "") {
     form.reset();

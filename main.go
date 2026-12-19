@@ -43,6 +43,7 @@ func required(k string) string {
 }
 
 type app struct {
+	footer template.HTML
 	*catalog
 	auth
 	base    *url.URL
@@ -78,6 +79,10 @@ func main() {
 	a := &app{catalog: c, base: base, uploads: make(chan struct{}, 1), reads: make(chan struct{}, 3)}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	a.footer, err = renderFooter(os.Getenv("FOOTER_MARKDOWN"))
+	if err != nil {
+		log.Fatalf("FOOTER_MARKDOWN: %v", err)
+	}
 	if err = a.setup(ctx, base.String()); err != nil {
 		log.Fatal(err)
 	}
@@ -103,7 +108,7 @@ func (a *app) handler() http.Handler {
 			failure(w, err)
 			return
 		}
-		if err := page.Execute(w, map[string]any{"User": a.identity(i, r), "Local": len(a.users) > 0, "OIDC": a.oauth != nil, "Error": r.URL.Query().Has("error"), "Domain": a.base.Host}); err != nil {
+		if err := page.Execute(w, map[string]any{"User": a.identity(i, r), "Local": len(a.users) > 0, "OIDC": a.oauth != nil, "Error": r.URL.Query().Has("error"), "Domain": a.base.Host, "Footer": a.footer}); err != nil {
 			log.Print(err)
 		}
 	})
@@ -113,6 +118,7 @@ func (a *app) handler() http.Handler {
 	m.HandleFunc("PUT /api/sites/{name}", a.publish)
 	m.HandleFunc("POST /api/sites", a.publish)
 	m.HandleFunc("DELETE /api/sites/{name}", a.deleteSite)
+	m.HandleFunc("PUT /api/sites/{name}/footer", a.setFooter)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
@@ -180,7 +186,19 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Service workers disabled on reusable origins", 403)
 		return
 	}
-	if ct := mime.TypeByExtension(path.Ext(p)); ct != "" {
+	ext := strings.ToLower(path.Ext(p))
+	if ext == ".html" || ext == ".htm" {
+		footer := a.footer
+		if s.FooterMarkdown != "" {
+			footer, err = renderFooter(s.FooterMarkdown)
+			if err != nil {
+				storageError(w, err)
+				return
+			}
+		}
+		b = injectFooter(b, footer)
+	}
+	if ct := mime.TypeByExtension(ext); ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
 	http.ServeContent(w, r, p, time.Time{}, bytes.NewReader(b))
@@ -327,6 +345,9 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		case exists && !old.expired() && r.Header.Get("If-None-Match") == "*":
 			denied = problem(412)
 		default:
+			if !old.expired() {
+				s.FooterMarkdown = old.FooterMarkdown
+			}
 			latest.retire(old)
 			latest.Sites[host] = s
 			return nil

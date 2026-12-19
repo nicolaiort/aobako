@@ -100,15 +100,16 @@ func storage() store {
 }
 
 type Site struct {
-	Workspace string
-	Name      string
-	URL       string
-	Updated   time.Time
-	Expires   *time.Time
-	Files     int
-	Bytes     int
-	Revision  string
-	Paths     map[string]bool `json:",omitempty"`
+	FooterMarkdown string `json:",omitempty"`
+	Workspace      string
+	Name           string
+	URL            string
+	Updated        time.Time
+	Expires        *time.Time
+	Files          int
+	Bytes          int
+	Revision       string
+	Paths          map[string]bool `json:",omitempty"`
 }
 type index struct {
 	Sites    map[string]Site

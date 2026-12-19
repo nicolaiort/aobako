@@ -51,6 +51,9 @@ sys.stdout.buffer.write(b.getvalue())
       assert.equal(res.status(), 200, await res.text());
     };
     await page.goto(base);
+    if (env.TEST_FOOTER) {
+      await page.waitForSelector("footer[data-aobako-footer] a");
+    }
     await shot("login");
     if (env.DEX_MAP) {
       await page.click('[href="/auth/oidc"]');
@@ -97,10 +100,33 @@ sys.stdout.buffer.write(b.getvalue())
     await preview.goto(url);
     assert.equal(await preview.title(), "Published");
     assert.equal(await preview.textContent("h1"), "First");
+    if (env.TEST_FOOTER) {
+      const links = preview.locator("footer[data-aobako-footer] a");
+      assert.equal(await links.count(), 2);
+      await row.locator('[title="Edit footer"]').click();
+      await page.fill(
+        "#footer-editor textarea",
+        "[Custom](https://example.org/about)",
+      );
+      await page.click("#footer-editor .primary");
+      await page.waitForSelector("#footer-editor", { state: "hidden" });
+      await preview.reload();
+      assert.equal(await links.first().textContent(), "Custom");
+    }
     await row.locator("[title=Replace]").click();
     await publish("Second");
     await preview.reload();
     assert.equal(await preview.textContent("h1"), "Second");
+    if (env.TEST_FOOTER) {
+      const links = preview.locator("footer[data-aobako-footer] a");
+      assert.equal(await links.first().textContent(), "Custom");
+      await row.locator('[title="Edit footer"]').click();
+      await page.click("#inherit");
+      await page.click("#footer-editor .primary");
+      await page.waitForSelector("#footer-editor", { state: "hidden" });
+      await preview.reload();
+      assert.equal(await links.count(), 2);
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     assert(
       await page.evaluate(

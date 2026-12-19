@@ -56,6 +56,7 @@ Open [pr-42.localhost:8080](http://pr-42.localhost:8080). Repeat the PUT after e
 | --- | --- | --- |
 | POST | `/api/sites` | Publish with a generated name |
 | PUT | `/api/sites/{name}` | Create or replace the entire site. Send `If-None-Match: *` for create-only mode |
+| PUT | `/api/sites/{name}/footer` | Send raw Markdown to replace the project footer or an empty body to restore the default |
 | GET | `/api/sites` | List active sites, newest first |
 | DELETE | `/api/sites/{name}` | Take a site offline and queue its files for deletion |
 | GET | `/healthz` | Public process health check |
@@ -72,6 +73,7 @@ curl -fsS -H "Authorization: Bearer $API_TOKEN" -X DELETE "$BASE_URL/api/sites/p
 | Environment variable | Purpose |
 | --- | --- |
 | `BASE_URL` | External dashboard origin without trailing slash. Defaults to `http://localhost:8080` |
+| `FOOTER_MARKDOWN` | Optional [shared footer](#footers) for the login page, dashboard and previews |
 | `LISTEN` | HTTP address, default `:8080` |
 | `LOCAL_USER`, `LOCAL_PASSWORD_HASH` | Local operator, default username `admin`. Generate the bcrypt hash with `aobako hash` on stdin |
 | `API_TOKEN` | Optional bootstrap token scoped to the initial owner’s personal workspace. Prefer revocable workspace tokens |
@@ -89,6 +91,25 @@ Enable local login, OIDC or both. Register `$BASE_URL/auth/callback` with the pr
 
 **Preview files are public.** Use a dedicated domain separate from sensitive applications and domain-wide cookies. Publish trusted static files only. Reusing a hostname also reuses its browser storage. Service worker script requests are blocked. The server resolves directory URLs ending in a slash to `index.html`.
 
+## Footers
+
+Set `FOOTER_MARKDOWN` on all replicas. For example, use these Helm values:
+
+```yaml
+env:
+  FOOTER_MARKDOWN: "[Imprint](https://example.org/imprint/) · [Privacy](https://example.org/privacy/)"
+```
+
+The footer is inserted when serving each `.html` or `.htm` file, including existing previews. Stored files stay unchanged. Without a configured footer, pages are served as uploaded. Check the result on sites that replace the page body or constrain scrolling. You can style the injected element with `footer[data-aobako-footer]`.
+
+Choose **Edit footer** on a project to replace the entire default, including its links. The override survives uploads to the active site. Choose **Use default** and save to inherit future changes again. The API accepts UTF-8 text up to 4096 bytes with emphasis, inline code and absolute HTTP(S) or mailto links. Raw HTML and images are rejected.
+
+```bash
+curl -fsS -X PUT -H "Authorization: Bearer $API_TOKEN" \
+  --data-binary '[Project information](https://example.org/about/)' \
+  "$BASE_URL/api/sites/pr-42/footer"
+```
+
 ## Releases
 
 A stable Git tag such as `v1.2.3` or `1.2.3` triggers the [release workflow](.github/workflows/release.yml). Published GitHub Releases also trigger it, including prerelease versions such as `v1.2.3-rc.1`. Existing artifacts are skipped. The workflow uses the repository token with package write permission.
@@ -103,7 +124,7 @@ Replace `<owner>` with the lowercase GitHub owner. Create the Secret as describe
 Build the image and push to your registry. Replace the example host, image and TLS secret below. Create DNS records for both the dashboard and the wildcard pointing to your ingress controller. The TLS certificate must cover both names. Preserve the Host header and allow ZIP request bodies up to 64 MiB at the proxy.
 
 ```bash
-image=registry.example.com/aobako:0.1.0
+image=registry.example.com/aobako:0.2.0
 podman build -t "$image" .
 podman push "$image"
 kubectl create secret generic aobako \

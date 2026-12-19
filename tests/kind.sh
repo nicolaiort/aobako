@@ -71,6 +71,9 @@ YAML
   curl -fsS --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 -u minioadmin:minioadmin -X PUT http://127.0.0.1:19900/previews
   export DEX_MAP='MAP dex.default.svc.cluster.local:5556 127.0.0.1:15556'
   values=(--set replicaCount=2 --set env.INITIAL_OWNER=oidc:preview@example.com --set storage.s3Bucket=previews --set env.S3_ENDPOINT=http://minio:9000 --set env.S3_REGION=us-east-1 --set env.OIDC_ISSUER=http://dex.default.svc.cluster.local:5556 --set env.OIDC_CLIENT_ID=aobako --set env.OIDC_EMAILS=preview@example.com)
+else
+  export TEST_FOOTER=1
+  values+=(--set-string 'env.FOOTER_MARKDOWN=[Imprint](https://example.org/imprint/) · [Privacy](https://example.org/privacy/)')
 fi
 kubectl create secret generic aobako --from-literal=LOCAL_USERS="{\"alex\":\"$hash\"}" \
   --from-literal=DATABASE_URL="$(if [[ $mode == s3 ]]; then echo "postgres://postgres:$TEST_PASSWORD@pg:5432/postgres?sslmode=disable"; fi)" \
