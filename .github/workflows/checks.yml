@@ -1,0 +1,44 @@
+name: PR checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Go, Helm and scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check Go formatting, tests and static analysis
+        run: |
+          files=$(gofmt -l .)
+          if [[ -n "$files" ]]; then
+            echo "$files"
+            exit 1
+          fi
+          go test -mod=readonly ./...
+          go vet -mod=readonly ./...
+      - name: Validate chart and render multi-replica configurations
+        run: |
+          helm lint chart --set ingress.enabled=true
+          helm template aobako chart --set replicaCount=2 --set storage.accessMode=ReadWriteMany >/dev/null
+          helm template aobako chart --set replicaCount=2 --set storage.s3Bucket=previews >/dev/null
+      - name: Check script syntax
+        run: |
+          bash -n tests/kind.sh
+          node --check tests/browser.cjs
+          python3 -m py_compile tests/replicas.py skills/aobako/scripts/aobako.py

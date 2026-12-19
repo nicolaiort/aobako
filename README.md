@@ -126,9 +126,13 @@ curl -fsS -X PUT -H "Authorization: Bearer $API_TOKEN" \
   "$BASE_URL/api/sites/pr-42/footer"
 ```
 
+## Pull request checks
+
+[PR checks](.github/workflows/checks.yml) run Go formatting checks, tests and vet, lint the Helm chart, render two-replica deployments with RWX and S3 storage, and check shell, JavaScript and Python syntax. The full [kind tests](#tests) remain separate.
+
 ## Dependency updates
 
-[Renovate](renovate.json) opens pull requests for Go modules, container images, GitHub Actions and the Playwright version in the test instructions. Updates require manual review and merge. The [workflow](.github/workflows/renovate.yml) runs at 04:00 UTC every weekday and can also be started manually.
+[Renovate](renovate.json) opens pull requests for Go modules, container images, GitHub Actions and the Playwright version in the test instructions. Renovate pins GitHub Actions and Dockerfile images by digest. It automatically rebases and merges digest pins, digest refreshes and patch updates on a subsequent run after checks pass. Minor and major updates require manual review. The [workflow](.github/workflows/renovate.yml) runs at 04:00 UTC every weekday and can also be started manually.
 
 To run it in a fork, install a GitHub App with write access to contents, issues, pull requests and workflows. Configure the Actions secrets `RENOVATE_APP_CLIENT_ID` and `RENOVATE_APP_PRIVATE_KEY`. The app token is scoped to the current repository.
 
