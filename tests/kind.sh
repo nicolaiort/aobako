@@ -37,7 +37,7 @@ forward() {
 load_image localhost/aobako:dev
 values=()
 if [[ "$mode" == s3 ]]; then
-  pg=docker.io/library/postgres:17-alpine
+  pg=docker.io/library/postgres:19-alpine
   load_image "$pg"
   kubectl run pg --image="$pg" --env=POSTGRES_PASSWORD="$TEST_PASSWORD" --expose --port=5432
   rustfs=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.1.0}
