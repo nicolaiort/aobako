@@ -6,6 +6,9 @@ Publish a ZIP of static files to a public subdomain. Give each pull request a st
 
 **Why aobako?** The name combines Aoi Miyamori from *SHIROBAKO* with the idea of a preview copy shared before release.
 
+**And as a general disclosure:** This project was implemented using AI (GPT 6.3 Astra to be precise) based on a human created draft by me (i implemented the first backend and created UI sketches).
+I created this because I needed something like it for sharing drafts and previews, if anyone else needs something simmilar: Have fun using it and I am open to improvement ideas/PRs.
+
 ## Run locally
 
 Use Go 1.27.3 or later. These Bash commands keep the password out of shell history.
