@@ -10,7 +10,7 @@
     {
       "customType": "regex",
       "managerFilePatterns": ["/^tests\\/kind\\.sh$/"],
-      "matchStrings": ["(?<depName>docker\\.io/library/postgres|quay\\.io/minio/minio|ghcr\\.io/dexidp/dex):(?<currentValue>[a-zA-Z0-9._-]+)"],
+      "matchStrings": ["(?<depName>docker\\.io/library/postgres|docker\\.io/rustfs/rustfs|ghcr\\.io/dexidp/dex):(?<currentValue>[a-zA-Z0-9._-]+)"],
       "datasourceTemplate": "docker",
       "versioningTemplate": "docker"
     },
@@ -26,10 +26,6 @@
     {
       "matchManagers": ["github-actions"],
       "groupName": "GitHub Actions"
-    },
-    {
-      "matchPackageNames": ["quay.io/minio/minio"],
-      "versioning": "regex:^RELEASE\\.(?<major>\\d{4})-(?<minor>\\d{2})-(?<patch>\\d{2})T(?<build>\\d{2})-\\d{2}-\\d{2}Z$"
     }
   ]
 }

@@ -40,11 +40,13 @@ if [[ "$mode" == s3 ]]; then
   pg=docker.io/library/postgres:17-alpine
   load_image "$pg"
   kubectl run pg --image="$pg" --env=POSTGRES_PASSWORD="$TEST_PASSWORD" --expose --port=5432
-  minio=${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
+  rustfs=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.1.0}
   dex=ghcr.io/dexidp/dex:v2.44.0
-  load_image "$minio"
+  load_image "$rustfs"
   load_image "$dex"
-  kubectl run minio --image="$minio" --port=9000 --expose -- server /data
+  kubectl run rustfs --image="$rustfs" --port=9000 --expose \
+    --env=RUSTFS_ACCESS_KEY=aobako --env=RUSTFS_SECRET_KEY="$TEST_PASSWORD" \
+    --env=RUSTFS_VOLUMES=/data --env=RUSTFS_CONSOLE_ENABLE=false
   cat > "$work/dex.yaml" <<YAML
 issuer: http://dex.default.svc.cluster.local:5556
 storage: {type: memory}
@@ -64,20 +66,20 @@ staticPasswords:
 YAML
   kubectl create configmap dex --from-file="$work/dex.yaml"
   kubectl run dex --image="$dex" --expose --port=5556 --overrides='{"spec":{"volumes":[{"name":"cfg","configMap":{"name":"dex"}}],"containers":[{"name":"dex","image":"ghcr.io/dexidp/dex:v2.44.0","args":["dex","serve","/cfg/dex.yaml"],"ports":[{"containerPort":5556}],"volumeMounts":[{"name":"cfg","mountPath":"/cfg"}]}]}}'
-  kubectl wait --for=condition=ready pod/dex pod/minio --timeout=90s
+  kubectl wait --for=condition=ready pod/dex pod/rustfs --timeout=90s
   kubectl wait --for=condition=ready pod/pg --timeout=90s
-  forward minio 19900:9000
+  forward rustfs 19900:9000
   forward dex 15556:5556
-  curl -fsS --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 -u minioadmin:minioadmin -X PUT http://127.0.0.1:19900/previews
+  curl -fsS --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 -u "aobako:$TEST_PASSWORD" -X PUT http://127.0.0.1:19900/previews
   export DEX_MAP='MAP dex.default.svc.cluster.local:5556 127.0.0.1:15556'
-  values=(--set replicaCount=2 --set env.INITIAL_OWNER=oidc:preview@example.com --set storage.s3Bucket=previews --set env.S3_ENDPOINT=http://minio:9000 --set env.S3_REGION=us-east-1 --set env.OIDC_ISSUER=http://dex.default.svc.cluster.local:5556 --set env.OIDC_CLIENT_ID=aobako --set env.OIDC_EMAILS=preview@example.com)
+  values=(--set replicaCount=2 --set env.INITIAL_OWNER=oidc:preview@example.com --set storage.s3Bucket=previews --set env.S3_ENDPOINT=http://rustfs:9000 --set env.S3_REGION=us-east-1 --set env.OIDC_ISSUER=http://dex.default.svc.cluster.local:5556 --set env.OIDC_CLIENT_ID=aobako --set env.OIDC_EMAILS=preview@example.com)
 else
   export TEST_FOOTER=1
   values+=(--set-string 'env.FOOTER_MARKDOWN=[Imprint](https://example.org/imprint/) · [Privacy](https://example.org/privacy/)')
 fi
 kubectl create secret generic aobako --from-literal=LOCAL_USERS="{\"alex\":\"$hash\"}" \
   --from-literal=DATABASE_URL="$(if [[ $mode == s3 ]]; then echo "postgres://postgres:$TEST_PASSWORD@pg:5432/postgres?sslmode=disable"; fi)" \
-  --from-literal=LOCAL_PASSWORD_HASH="$hash" --from-literal=API_TOKEN="$API_TOKEN" --from-literal=S3_ACCESS_KEY=minioadmin --from-literal=S3_SECRET_KEY=minioadmin --from-literal=OIDC_CLIENT_SECRET=test-client
+  --from-literal=LOCAL_PASSWORD_HASH="$hash" --from-literal=API_TOKEN="$API_TOKEN" --from-literal=S3_ACCESS_KEY=aobako --from-literal=S3_SECRET_KEY="$TEST_PASSWORD" --from-literal=OIDC_CLIENT_SECRET=test-client
 helm install aobako chart --set baseURL="$BASE_URL" "${values[@]}"
 kubectl rollout status deployment/aobako --timeout=90s
 forward aobako "$port:80"
