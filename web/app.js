@@ -16,8 +16,20 @@ if ($("#sites")) {
     clearTimeout(timer);
     timer = setTimeout(() => ($("#toast").hidden = true), 3000);
   }
+  let current,
+    spaces = [],
+    requestID = 0;
+  const picker = $("#workspace");
+  const settings = $("#settings");
   async function api(path = "", options = {}) {
-    const response = await fetch("/api/sites" + path, {
+    if (!current) throw Error("Select a workspace");
+    return call("/api/sites" + path, {
+      ...options,
+      headers: { "X-Workspace": current.ID, ...options.headers },
+    });
+  }
+  async function call(path, options = {}) {
+    const response = await fetch(path, {
       ...options,
       headers: { "X-Aobako": "1", ...options.headers },
     });
@@ -105,7 +117,10 @@ if ($("#sites")) {
   }
   async function refresh() {
     try {
-      sites = await api();
+      const id = ++requestID;
+      const next = await api();
+      if (id !== requestID) return;
+      sites = next;
       render();
     } catch (e) {
       $("#sites").textContent = "Failed to load previews. " + e.message;
@@ -113,6 +128,7 @@ if ($("#sites")) {
   }
   function openUpload(name = "") {
     form.reset();
+    slug.maxLength = 63 - current.Prefix.length;
     slug.value = name;
     slug.readOnly = !!name;
     $("#upload h2").textContent = name ? "Replace preview" : "New preview";
@@ -125,7 +141,8 @@ if ($("#sites")) {
     upload.showModal();
   }
   slug.oninput = () =>
-    ($("#destination").textContent = (slug.value || "…") + "." + domain);
+    ($("#destination").textContent =
+      current.Prefix + (slug.value || "…") + "." + domain);
   archive.onchange = () =>
     ($(".drop strong").textContent =
       archive.files[0]?.name || "Choose a ZIP or drop it here");
@@ -164,6 +181,112 @@ if ($("#sites")) {
     }
   };
   $(".search input").oninput = render;
-  refresh();
-  setInterval(refresh, 30000);
+
+  function settingsUI() {
+    const active = current;
+    $("#identity").textContent = active.Name + " · " + active.ID;
+    $("#members").hidden = active.ID.startsWith("u");
+    const entries = (element, items, action) => {
+      element.replaceChildren();
+      for (const [name, value] of items) {
+        const row = document.createElement("div"),
+          button = document.createElement("button");
+        row.textContent = name;
+        button.textContent = action === "remove" ? "Remove" : "Revoke";
+        button.onclick = () => mutate(action, value, settings);
+        row.append(button);
+        element.append(row);
+      }
+    };
+    entries(
+      $("#people"),
+      (active.Members || []).map((x) => [x, x]),
+      "remove",
+    );
+    entries(
+      $("#keys"),
+      (active.Tokens || []).map((x) => [x.Name, x.ID]),
+      "revoke",
+    );
+  }
+  async function select(id) {
+    current = spaces.find((x) => x.ID === id) || spaces[0];
+    picker.value = current.ID;
+    $("#manage").hidden = current.Role !== "owner";
+    $("#new").disabled = false;
+    $(".hero h1").textContent =
+      current === spaces[0] ? "Your previews" : current.Name;
+    $(".hero small").textContent =
+      current === spaces[0]
+        ? "PERSONAL WORKSPACE"
+        : "TEAM · " + current.Role.toUpperCase();
+    sites = [];
+    $(".search input").value = "";
+    render();
+    await refresh();
+  }
+  async function load(id) {
+    spaces = await call("/api/workspaces");
+    picker.replaceChildren(
+      ...spaces.map(
+        (x) =>
+          new Option(
+            x.Name + (x.ID.startsWith("t") ? " · " + x.ID.slice(-5) : ""),
+            x.ID,
+          ),
+      ),
+    );
+    await select(id);
+  }
+  async function mutate(action, value, dialog) {
+    const error = dialog.querySelector('[role="alert"]');
+    error.textContent = "";
+    try {
+      const result = await call("/api/workspaces", {
+        method: "POST",
+        body: JSON.stringify({ Action: action, Value: value, ID: current.ID }),
+      });
+      if (result.Secret) {
+        $("#secret").hidden = false;
+        $("#secret input").value = result.Secret;
+      }
+      if (action === "create") dialog.close();
+      await load(result.ID || current.ID);
+      settingsUI();
+    } catch (e) {
+      error.textContent =
+        action === "add"
+          ? "Use an existing local account or an allowlisted OIDC email, including the prefix."
+          : e.message;
+    }
+  }
+  picker.onchange = () => select(picker.value);
+  $("#manage").onclick = () => {
+    settingsUI();
+    settings.showModal();
+  };
+  settings.onclose = () => {
+    $("#secret input").value = "";
+    $("#secret").hidden = true;
+    $("#settings [role=alert]").textContent = "";
+  };
+  $("#team").onclick = () => $("#create").showModal();
+  for (const f of document.querySelectorAll("[data-action]")) {
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const input = f.querySelector("input");
+      const button = f.querySelector("button:last-child");
+      button.disabled = true;
+      try {
+        await mutate(f.dataset.action, input.value, f.closest("dialog"));
+        input.value = "";
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+  load().catch((e) => ($("#sites").textContent = e.message));
+  setInterval(() => {
+    if (current && !$("dialog[open]")) refresh();
+  }, 30000);
 }

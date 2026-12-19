@@ -6,8 +6,13 @@
 {{if .User}}<div class="account"><span class="avatar"></span><span>{{.User}}</span><form action="/auth/logout" method="post"><button class="plain">Sign out</button></form></div>{{end}}</nav></header>
 {{if .User}}
 <main>
+<div class="workspace-bar">
+<label>Workspace <select id="workspace" aria-label="Workspace"></select></label>
+<button id="manage" hidden>Manage access</button>
+<button id="team">New team</button>
+</div>
 <section class="hero"><small>PREVIEW HOSTING</small><h1>Your previews</h1><p>Publish a static site to <b>*.{{.Domain}}</b></p>
-<button id="new" class="primary"><span>＋</span> New preview</button></section>
+<button id="new" disabled class="primary"><span>＋</span> New preview</button></section>
 <div class="tools"><h2>Deployments <output>0</output></h2><label class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" placeholder="Search previews" aria-label="Search previews"></label></div>
 <section class="table"><div class="row heading"><span>Preview</span><span>Size</span><span>Updated</span><span>Expires</span><span>Actions</span></div>
 <div id="sites" aria-live="polite">Loading…</div></section>
@@ -19,6 +24,21 @@
 <div class="actions"><button aria-label="Copy URL" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4Q15 2 13 2H5Q2 2 2 5V13Q2 15 5 15"/></svg></button>
 <button aria-label="Replace" title="Replace"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg></button>
 <button aria-label="Delete" title="Delete"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button></div></article></template>
+<dialog id="settings">
+<h2>Manage access</h2><p id="identity"></p>
+<section id="members">
+<h3>Team members</h3>
+<div id="people"></div>
+<form data-action="add"><label>Account ID<input required placeholder="local:alex or oidc:alex@example.com"></label><button>Add member</button></form>
+<p>Members can publish, replace and delete every preview in this team.</p>
+</section>
+<h3>Deployment tokens</h3><div id="keys"></div>
+<form data-action="issue"><label>Token name<input required maxlength="60" placeholder="GitHub Actions"></label><button>Generate</button></form>
+<div id="secret" hidden><label>Copy this token now. It is shown only once.<input readonly></label></div>
+<p role="alert"></p>
+<div class="buttons"><button class="cancel">Done</button></div>
+</dialog>
+<dialog id="create"><h2>New team workspace</h2><form data-action="create"><label>Team name<input required maxlength="50" placeholder="Design"></label><p role="alert"></p><div class="buttons"><button class="cancel" type="button">Cancel</button><button class="primary">Create team</button></div></form></dialog>
 <dialog id="upload"><form id="publish"><h2>New preview</h2>
 <label>Subdomain<input name="slug" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="feature-42"></label>
 <p id="destination"></p>

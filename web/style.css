@@ -448,3 +448,74 @@ label select,
     padding: 22px;
   }
 }
+.workspace-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+.workspace-bar label {
+  font-size: 14px;
+  color: #586982;
+  margin-right: auto;
+  font-weight: 600;
+}
+.workspace-bar select {
+  margin-left: 8px;
+  max-width: 230px;
+  display: inline-block;
+  width: auto;
+  color: #17294a;
+}
+.workspace-bar + .hero {
+  margin-top: 20px;
+  overflow-wrap: anywhere;
+}
+#settings {
+  width: min(540px, 94%);
+}
+#settings form,
+#people > div,
+#keys > div {
+  display: flex;
+  gap: 8px;
+  align-items: end;
+  justify-content: space-between;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+#settings label {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+#settings input {
+  width: 100%;
+  margin-top: 6px;
+  min-width: 0;
+}
+#settings h3 {
+  margin: 22px 0 6px;
+}
+#secret {
+  margin-top: 15px;
+  color: #14635a;
+}
+dialog [role="alert"] {
+  color: #be3546;
+}
+@media (max-width: 600px) {
+  .workspace-bar label {
+    width: 100%;
+  }
+  .workspace-bar select {
+    max-width: 65%;
+  }
+  #settings form {
+    display: block;
+  }
+  #settings form button {
+    margin-top: 8px;
+  }
+}
