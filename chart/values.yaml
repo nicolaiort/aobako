@@ -1,7 +1,9 @@
+replicaCount: 1
 image: localhost/aobako:dev
 baseURL: https://preview.example.com
 existingSecret: aobako
 storage:
+  accessMode: ReadWriteOnce
   size: 5Gi
   className: ""
   s3Bucket: ""

@@ -1,12 +1,16 @@
 {{- $disk := not .Values.storage.s3Bucket }}
+{{- $multi := gt (int .Values.replicaCount) 1 }}
+{{- if and $multi $disk (ne .Values.storage.accessMode "ReadWriteMany") }}
+{{- fail "Multiple disk replicas require storage.accessMode=ReadWriteMany and a shared volume" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicaCount }}
   strategy:
-    type: Recreate
+    type: {{ ternary "RollingUpdate" "Recreate" $multi }}
   selector:
     matchLabels: &labels
       app.kubernetes.io/instance: {{ .Release.Name }}
@@ -42,6 +46,15 @@ spec:
             - secretRef:
                 name: {{ .Values.existingSecret }}
           env:
+            {{- if $multi }}
+            - name: REQUIRE_DATABASE
+              value: "true"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.existingSecret }}
+                  key: DATABASE_URL
+            {{- end }}
             - name: BASE_URL
               value: {{ .Values.baseURL | quote }}
             - name: S3_BUCKET
@@ -66,7 +79,7 @@ metadata:
   annotations:
     helm.sh/resource-policy: keep
 spec:
-  accessModes: [ReadWriteOnce]
+  accessModes: [{{ .Values.storage.accessMode | quote }}]
   {{- with .Values.storage.className }}
   storageClassName: {{ . | quote }}
   {{- end }}
