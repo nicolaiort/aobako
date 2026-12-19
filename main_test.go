@@ -42,6 +42,8 @@ func TestArchive(t *testing.T) {
 }
 
 func TestLifecycle(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("REQUIRE_DATABASE", "")
 	dir := disk(t.TempDir())
 	base, _ := url.Parse("https://preview.example.com")
 	start := func() *app {
@@ -120,5 +122,51 @@ func TestSession(t *testing.T) {
 	r.Header.Set("Authorization", "Bearer bogus")
 	if _, err := a.access(i, r); err == nil {
 		t.Fatal("accepted bogus token")
+	}
+}
+
+func TestLegacyWorkspaceMigration(t *testing.T) {
+	t.Setenv("REQUIRE_DATABASE", "")
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("INITIAL_OWNER", "oidc:owner@example.org")
+	dir := disk(t.TempDir())
+	ctx := t.Context()
+	if err := dir.write(ctx, indexKey, []byte(`{"Sites":{"pr-7":{"Name":"pr-7","Revision":"old"}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := openCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idx, err := c.snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := idx.Sites["pr-7"]
+	if site.Workspace != personal("oidc:owner@example.org") || idx.prefix(site.Workspace) != "" || site.Revision != "old" {
+		t.Fatal("old preview lost its host, revision or assigned owner")
+	}
+	if idx.role("local:admin", site.Workspace) != "" {
+		t.Fatal("unexpected access to migrated site")
+	}
+	if err = c.update(ctx, func(i *index) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("INITIAL_OWNER", "local:admin")
+	reopened, err := openCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := reopened.snapshot(ctx)
+	if err != nil || after.Primary != idx.Primary {
+		t.Fatal("restart reassigned the original namespace", err)
+	}
+}
+
+func TestRequireDatabase(t *testing.T) {
+	t.Setenv("REQUIRE_DATABASE", "true")
+	t.Setenv("DATABASE_URL", "")
+	if _, err := openCatalog(disk(t.TempDir())); err == nil {
+		t.Fatal("shared deployment fell back to the local catalog")
 	}
 }
