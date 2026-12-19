@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Disposable single-node integration cluster. Run from the repository root.
+set -euo pipefail
+mode=${1:-disk}
+[[ "$mode" == disk || "$mode" == s3 ]] || exit 2
+export KIND_EXPERIMENTAL_PROVIDER=podman
+work=$(mktemp -d)
+export KUBECONFIG=$work/config
+name=aobako-test-$mode-$$
+export TEST_PASSWORD=$(openssl rand -hex 12) API_TOKEN=$(openssl rand -hex 24)
+port=${PORT:-18081}
+export BASE_URL=http://localhost:$port
+hash=$(echo "$TEST_PASSWORD" | go run . hash)
+cleanup() {
+  for pid in $(jobs -pr); do kill "$pid" 2>/dev/null || true; done
+  if [[ -f "$KUBECONFIG" ]]; then kind delete cluster --name "$name"; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+kind create cluster --name "$name" --kubeconfig "$KUBECONFIG"
+load_image() {
+  podman image exists "$1" || podman pull "$1"
+  podman save "$1" | podman exec -i "$name-control-plane" ctr -n k8s.io images import - >/dev/null
+}
+forward() {
+  kubectl port-forward "svc/$1" "$2" >"$work/$1.log" 2>&1 &
+  local pid=$!
+  for _ in {1..100}; do
+    kill -0 "$pid" || break
+    if grep -q 'Forwarding from' "$work/$1.log"; then return; fi
+    sleep .2
+  done
+  cat "$work/$1.log"
+  exit 1
+}
+load_image localhost/aobako:dev
+values=()
+if [[ "$mode" == s3 ]]; then
+  minio=${MINIO_IMAGE:-quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z}
+  dex=ghcr.io/dexidp/dex:v2.44.0
+  load_image "$minio"
+  load_image "$dex"
+  kubectl run minio --image="$minio" --port=9000 --expose -- server /data
+  cat > "$work/dex.yaml" <<YAML
+issuer: http://dex.default.svc.cluster.local:5556
+storage: {type: memory}
+web: {http: '0.0.0.0:5556'}
+oauth2: {skipApprovalScreen: true}
+staticClients:
+- id: aobako
+  secret: test-client
+  name: Aobako
+  redirectURIs: ['$BASE_URL/auth/callback']
+enablePasswordDB: true
+staticPasswords:
+- email: preview@example.com
+  hash: '$hash'
+  username: preview
+  userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
+YAML
+  kubectl create configmap dex --from-file="$work/dex.yaml"
+  kubectl run dex --image="$dex" --expose --port=5556 --overrides='{"spec":{"volumes":[{"name":"cfg","configMap":{"name":"dex"}}],"containers":[{"name":"dex","image":"ghcr.io/dexidp/dex:v2.44.0","args":["dex","serve","/cfg/dex.yaml"],"ports":[{"containerPort":5556}],"volumeMounts":[{"name":"cfg","mountPath":"/cfg"}]}]}}'
+  kubectl wait --for=condition=ready pod/dex pod/minio --timeout=90s
+  forward minio 19900:9000
+  forward dex 15556:5556
+  curl -fsS --retry 5 --retry-all-errors --aws-sigv4 aws:amz:us-east-1:s3 -u minioadmin:minioadmin -X PUT http://127.0.0.1:19900/previews
+  export DEX_MAP='MAP dex.default.svc.cluster.local:5556 127.0.0.1:15556'
+  values=(--set storage.s3Bucket=previews --set env.S3_ENDPOINT=http://minio:9000 --set env.S3_REGION=us-east-1 --set env.OIDC_ISSUER=http://dex.default.svc.cluster.local:5556 --set env.OIDC_CLIENT_ID=aobako --set env.OIDC_EMAILS=preview@example.com)
+fi
+kubectl create secret generic aobako --from-literal=LOCAL_PASSWORD_HASH="$hash" --from-literal=API_TOKEN="$API_TOKEN" --from-literal=S3_ACCESS_KEY=minioadmin --from-literal=S3_SECRET_KEY=minioadmin --from-literal=OIDC_CLIENT_SECRET=test-client
+helm install aobako chart --set baseURL="$BASE_URL" "${values[@]}"
+kubectl rollout status deployment/aobako --timeout=90s
+forward aobako "$port:80"
+node tests/browser.cjs
