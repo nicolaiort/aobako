@@ -37,6 +37,19 @@ The initial operator retains the original URLs such as `pr-42.preview.example.co
 
 Browser sessions use `GET /api/workspaces` to discover accessible IDs and `X-Workspace` to select one for site operations. The default is personal. Session writes require `X-Aobako: 1`. The dashboard uses `POST /api/workspaces` with JSON fields `Action`, `ID` and `Value`. Actions are `create` (team name, omit ID), `add` or `remove` (account ID), `issue` (token name) and `revoke` (token ID). These operations require a signed-in user.
 
+## Agent skill
+
+The [Aobako skill](skills/aobako/SKILL.md) lets agents publish and verify previews, list sites, replace builds and remove previews. It includes a Python 3 helper with no third-party dependencies.
+
+Install the [complete skill directory](skills/aobako) in your agent’s skills folder. For example, from this checkout:
+
+```bash
+mkdir -p ~/.agents/skills
+cp -R -n skills/aobako ~/.agents/skills/
+```
+
+Set `AOBAKO_URL` to your dashboard origin (for example `https://preview.example.com`) and supply `AOBAKO_TOKEN` through your agent’s secret environment. Create the deployment token under **Manage access** in the target workspace. Restart your agent and try “Use $aobako to publish ./dist for 24 hours and verify the link.” Preview URLs are public.
+
 ## Publish from a terminal or CI
 
 Package the **contents** of your build directory. Include `index.html` at the archive root. The server accepts up to 2,000 entries and 64 MiB each for the compressed and expanded content. It rejects symlinks, duplicate names and unsafe paths.

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Aobako"
+  short_description: "Publish and verify static preview links on aobako"
+  default_prompt: "Use $aobako to publish this static site and return its verified preview URL."
