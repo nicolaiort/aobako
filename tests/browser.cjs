@@ -1,0 +1,128 @@
+// Run only against an isolated test instance. The fixture site names are overwritten.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const env = process.env;
+const base = env.BASE_URL;
+const archive = (title, size = 1) =>
+  execFileSync("python3", [
+    "-c",
+    `
+import zipfile,io,sys
+b=io.BytesIO()
+with zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED) as z:
+ z.writestr('index.html','<h1>'+sys.argv[1]+'</h1><script src="/app.js"></script>')
+ z.writestr('app.js','document.title="Published"'+' '*int(sys.argv[2]))
+sys.stdout.buffer.write(b.getvalue())
+`,
+    title,
+    String(size),
+  ]);
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: env.CHROME,
+    args: env.DEX_MAP
+      ? ["--host-resolver-rules=" + env.DEX_MAP, "--no-proxy-server"]
+      : [],
+  });
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1360, height: 890 },
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(6500);
+    const errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    const shot = async (name) => {
+      if (env.SCREENSHOTS)
+        await page.screenshot({
+          path: "docs/" + name + ".png",
+          fullPage: true,
+        });
+    };
+    const put = async (name, ttl, size) => {
+      const res = await context.request.put(
+        base + "/api/sites/" + name + "?ttl=" + ttl,
+        {
+          headers: { Authorization: "Bearer " + env.API_TOKEN },
+          data: archive(name, size),
+        },
+      );
+      assert.equal(res.status(), 200, await res.text());
+    };
+    await page.goto(base);
+    await shot("login");
+    if (env.DEX_MAP) {
+      await page.click('[href="/auth/oidc"]');
+      await page.fill("input[name=login]", "preview@example.com");
+      await page.fill("input[name=password]", env.TEST_PASSWORD);
+      await page.click("button[type=submit]");
+      await page.waitForURL(base + "/");
+    } else {
+      await page.fill("input[name=user]", "admin");
+      await page.fill("input[name=password]", env.TEST_PASSWORD);
+      await page.click("button.primary");
+    }
+    await page.waitForSelector("#new");
+    for (const args of [
+      ["design-system", "0", 1952300],
+      ["docs-refresh", "720h", 127000],
+      ["checkout-pr-128", "18h", 734000],
+      ["landing-page", "168h", 2300000],
+    ])
+      await put(...args);
+    await page.reload();
+    await page.waitForSelector("article");
+    await shot("dashboard");
+    await page.fill("input[type=search]", "checkout");
+    assert.equal(await page.locator("article").count(), 1);
+    await page.fill("input[type=search]", "");
+    await page.click("#new");
+    await page.fill("[name=slug]", "new-feature");
+    const publish = async (title) => {
+      await page.setInputFiles("[name=archive]", {
+        name: "dist.zip",
+        mimeType: "application/zip",
+        buffer: archive(title),
+      });
+      if (title === "First") await shot("publish");
+      await page.click("#publish .primary");
+      await page.waitForSelector("#upload", { state: "hidden" });
+    };
+    await publish("First");
+    const row = page.locator("article").filter({ hasText: "new-feature" });
+    const link = row.locator("a");
+    const url = await link.getAttribute("href");
+    const preview = await context.newPage();
+    await preview.goto(url);
+    assert.equal(await preview.title(), "Published");
+    assert.equal(await preview.textContent("h1"), "First");
+    await row.locator("[title=Replace]").click();
+    await publish("Second");
+    await preview.reload();
+    assert.equal(await preview.textContent("h1"), "Second");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await row.locator("[title=Delete]").click();
+    await page.click(".danger");
+    await row.waitFor({ state: "detached" });
+    assert.equal((await preview.reload()).status(), 404);
+    await page.click(".plain");
+    await page.waitForSelector("input[name=user]");
+    assert.equal(
+      (await context.request.get(base + "/api/sites")).status(),
+      401,
+    );
+    assert.deepEqual(errors, []);
+    console.log("PASS", base, env.DEX_MAP ? "OIDC" : "local");
+  } finally {
+    await browser.close();
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});
