@@ -95,27 +95,30 @@ func TestLifecycle(t *testing.T) {
 	a = start()
 	check("GET", s.URL+"/", nil, false, 404)
 	a.clean()
+	a.clean()
 	entries, err := os.ReadDir(dir.file("objects"))
 	if err != nil || len(entries) > 0 {
 		t.Fatal("uncollected objects", entries, err)
 	}
-	if len(start().Sites) != 0 {
+	idx, _ := start().snapshot(t.Context())
+	if len(idx.Sites) != 0 {
 		t.Fatal("stale index")
 	}
 }
 func TestSession(t *testing.T) {
-	a := auth{secure: true, sessions: map[string]session{"ok": {"admin", time.Now().Add(time.Hour)}}}
+	a := app{auth: auth{secure: true, users: map[string]string{"admin": "hash"}}}
+	i := &index{Sessions: map[string]session{digest("ok"): {"local:admin", time.Now().Add(time.Hour)}}}
 	r := httptest.NewRequest("DELETE", "https://preview.example.com/api/sites/example", nil)
 	r.AddCookie(&http.Cookie{Name: "__Host-session", Value: "ok"})
-	if a.api(r) {
+	if _, err := a.access(i, r); err == nil {
 		t.Fatal("accepted cross-origin form")
 	}
 	r.Header.Set("X-Aobako", "1")
-	if !a.api(r) {
+	if _, err := a.access(i, r); err != nil {
 		t.Fatal("rejected session")
 	}
 	r.Header.Set("Authorization", "Bearer bogus")
-	if a.api(r) {
+	if _, err := a.access(i, r); err == nil {
 		t.Fatal("accepted bogus token")
 	}
 }

@@ -98,10 +98,17 @@ func (a *app) handler() http.Handler {
 	page := template.Must(template.ParseFS(assets, "web/index.html"))
 	m.Handle("GET /web/", http.FileServerFS(assets))
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		if err := page.Execute(w, map[string]any{"User": a.identity(r), "Local": a.password != "", "OIDC": a.oauth != nil, "Error": r.URL.Query().Has("error"), "Domain": a.base.Host}); err != nil {
+		i, err := a.snapshot(r.Context())
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		if err := page.Execute(w, map[string]any{"User": a.identity(i, r), "Local": len(a.users) > 0, "OIDC": a.oauth != nil, "Error": r.URL.Query().Has("error"), "Domain": a.base.Host}); err != nil {
 			log.Print(err)
 		}
 	})
+	m.HandleFunc("GET /api/workspaces", a.workspaces)
+	m.HandleFunc("POST /api/workspaces", a.workspaces)
 	m.HandleFunc("GET /api/sites", a.list)
 	m.HandleFunc("PUT /api/sites/{name}", a.publish)
 	m.HandleFunc("POST /api/sites", a.publish)
@@ -110,6 +117,14 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
 		if r.URL.Path == "/healthz" && !strings.HasSuffix(r.Host, "."+a.base.Host) {
+			if a.db != nil {
+				ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+				defer cancel()
+				if err := a.db.Ping(ctx); err != nil {
+					storageError(w, err)
+					return
+				}
+			}
 			w.WriteHeader(200)
 			return
 		}
@@ -119,10 +134,6 @@ func (a *app) handler() http.Handler {
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		if strings.HasPrefix(r.URL.Path, "/api/") && !a.api(r) {
-			http.Error(w, "Unauthorized", 401)
-			return
-		}
 		m.ServeHTTP(w, r)
 	})
 }
@@ -147,15 +158,19 @@ func (a *app) preview(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	a.RLock()
-	s, ok := a.Sites[name]
+	i, err := a.snapshot(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	s, ok := i.Sites[name]
 	if !ok || s.expired() || !s.Paths[p] {
-		a.RUnlock()
+
 		http.NotFound(w, r)
 		return
 	}
 	b, err := a.read(r.Context(), key(s.Revision, p))
-	a.RUnlock()
+
 	if err != nil {
 		storageError(w, err)
 		return
@@ -181,41 +196,69 @@ func storageError(w http.ResponseWriter, err error) {
 	http.Error(w, "Storage unavailable", 503)
 }
 
-func (a *app) public(s Site) Site {
+func (a *app) public(host string, s Site) Site {
 	s.Paths = nil
-	s.URL = a.base.Scheme + "://" + s.Name + "." + a.base.Host
+	s.URL = a.base.Scheme + "://" + host + "." + a.base.Host
 	return s
 }
 
 func (a *app) list(w http.ResponseWriter, r *http.Request) {
 	sites := []Site{}
-	a.RLock()
-	for _, s := range a.Sites {
-		if !s.expired() {
-			sites = append(sites, a.public(s))
+	i, err := a.snapshot(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	id, err := a.access(i, r)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	for host, s := range i.Sites {
+		if s.Workspace == id && !s.expired() {
+			sites = append(sites, a.public(host, s))
 		}
 	}
-	a.RUnlock()
+
 	sort.Slice(sites, func(i, j int) bool { return sites[i].Updated.After(sites[j].Updated) })
 	respond(w, sites)
 }
 
 func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
-	n := r.PathValue("name")
-	a.Lock()
-	defer a.Unlock()
-	if _, ok := a.Sites[n]; !ok {
-		http.NotFound(w, r)
-		return
-	}
-	if err := a.replace(r.Context(), n, nil); err != nil {
-		storageError(w, err)
+	err := a.update(r.Context(), func(i *index) error {
+		id, err := a.access(i, r)
+		if err != nil {
+			return err
+		}
+		host := i.prefix(id) + r.PathValue("name")
+		old, ok := i.Sites[host]
+		if !ok || old.Workspace != id {
+			return problem(404)
+		}
+		i.retire(old)
+		delete(i.Sites, host)
+		return nil
+	})
+	if err != nil {
+		failure(w, err)
 		return
 	}
 	w.WriteHeader(204)
 }
 
+var reserved = regexp.MustCompile("^[ut][a-z0-9]+--")
+
 func (a *app) publish(w http.ResponseWriter, r *http.Request) {
+	i, err := a.snapshot(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	id, err := a.access(i, r)
+	if err != nil {
+		failure(w, err)
+		return
+	}
 	select {
 	case a.uploads <- struct{}{}:
 		defer func() { <-a.uploads }()
@@ -227,20 +270,12 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "POST" {
 		n = "p-" + strings.ToLower(rand.Text()[:12])
 	}
-	if !slug.MatchString(n) {
-		http.Error(w, "Use a lowercase DNS label", 400)
+	host := i.prefix(id) + n
+	if !slug.MatchString(n) || len(host) > 63 || i.prefix(id) == "" && reserved.MatchString(n) && i.Sites[host].Workspace != id {
+		http.Error(w, "Invalid or reserved preview label", 400)
 		return
 	}
-	if r.Header.Get("If-None-Match") == "*" {
-		a.RLock()
-		current, exists := a.Sites[n]
-		a.RUnlock()
-		if exists && !current.expired() {
-			http.Error(w, "Preview already exists", 412)
-			return
-		}
-	}
-	s := Site{Name: n, Revision: rand.Text(), Paths: map[string]bool{}}
+	s := Site{Workspace: id, Name: n, Revision: rand.Text(), Paths: map[string]bool{}}
 	duration := r.URL.Query().Get("ttl")
 	if duration == "" {
 		duration = "0"
@@ -276,18 +311,36 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		t := s.Updated.Add(ttl)
 		s.Expires = &t
 	}
-	a.Lock()
-	if err == nil {
-		err = a.replace(ctx, n, &s)
-	} else {
-		for p := range s.Paths {
-			a.Trash = append(a.Trash, key(s.Revision, p))
+	// Re-check membership and preconditions under the same lock as publication.
+	var denied error
+	writeErr := err
+	err = a.update(ctx, func(latest *index) error {
+		current, accessErr := a.access(latest, r)
+		old, exists := latest.Sites[host]
+		switch {
+		case writeErr != nil:
+			denied = writeErr
+		case accessErr != nil:
+			denied = accessErr
+		case current != id || exists && old.Workspace != id:
+			denied = problem(403)
+		case exists && !old.expired() && r.Header.Get("If-None-Match") == "*":
+			denied = problem(412)
+		default:
+			latest.retire(old)
+			latest.Sites[host] = s
+			return nil
 		}
-	}
-	a.Unlock()
+		latest.retire(s)
+		return nil
+	})
 	if err != nil {
-		storageError(w, err)
+		failure(w, err)
 		return
 	}
-	respond(w, a.public(s))
+	if denied != nil {
+		failure(w, denied)
+		return
+	}
+	respond(w, a.public(host, s))
 }

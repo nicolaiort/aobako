@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -16,27 +16,35 @@ import (
 )
 
 type session struct {
-	user  string
-	until time.Time
+	User  string
+	Until time.Time
 }
 type auth struct {
-	mu                    sync.Mutex
-	sessions              map[string]session
-	user, password, token string
-	secure                bool
-	oauth                 *oauth2.Config
-	verifier              *oidc.IDTokenVerifier
-	allowed               []string
+	users    map[string]string
+	token    string
+	secure   bool
+	oauth    *oauth2.Config
+	verifier *oidc.IDTokenVerifier
+	allowed  []string
 }
 
 func (a *auth) setup(ctx context.Context, base string) error {
-	a.sessions = map[string]session{}
 	a.secure = strings.HasPrefix(base, "https://")
 	a.token = os.Getenv("API_TOKEN")
-	a.user = env("LOCAL_USER", "admin")
-	a.password = os.Getenv("LOCAL_PASSWORD_HASH")
-	if a.password != "" {
-		if _, err := bcrypt.Cost([]byte(a.password)); err != nil {
+	a.users = map[string]string{}
+	if raw := os.Getenv("LOCAL_USERS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &a.users); err != nil || a.users == nil {
+			return errors.New("LOCAL_USERS must be a JSON object")
+		}
+	}
+	if password := os.Getenv("LOCAL_PASSWORD_HASH"); password != "" {
+		a.users[env("LOCAL_USER", "admin")] = password
+	}
+	for name, hash := range a.users {
+		if name == "" || strings.TrimSpace(name) != name {
+			return errors.New("invalid local username")
+		}
+		if _, err := bcrypt.Cost([]byte(hash)); err != nil {
 			return err
 		}
 	}
@@ -49,8 +57,8 @@ func (a *auth) setup(ctx context.Context, base string) error {
 		a.allowed = strings.Split(required("OIDC_EMAILS"), ",")
 		a.oauth = &oauth2.Config{ClientID: required("OIDC_CLIENT_ID"), ClientSecret: required("OIDC_CLIENT_SECRET"), Endpoint: p.Endpoint(), RedirectURL: base + "/auth/callback", Scopes: []string{"openid", "email"}}
 		a.verifier = p.Verifier(&oidc.Config{ClientID: a.oauth.ClientID})
-	} else if a.password == "" {
-		required("LOCAL_PASSWORD_HASH")
+	} else if len(a.users) == 0 {
+		return errors.New("enable local or OIDC login")
 	}
 	return nil
 }
@@ -66,46 +74,24 @@ func (a *auth) cookieName(n string) string {
 	return n
 }
 
-func (a *auth) login(w http.ResponseWriter, r *http.Request, user string) {
+func (a *app) login(w http.ResponseWriter, r *http.Request, user string) {
 	id := rand.Text()
-	a.mu.Lock()
-	for k, v := range a.sessions {
-		if time.Now().After(v.until) {
-			delete(a.sessions, k)
-		}
+	err := a.update(r.Context(), func(i *index) error {
+		i.Sessions[digest(id)] = session{user, time.Now().Add(12 * time.Hour)}
+		return nil
+	})
+	if err != nil {
+		storageError(w, err)
+		return
 	}
-	a.sessions[id] = session{user, time.Now().Add(12 * time.Hour)}
-	a.mu.Unlock()
 	a.cookie(w, "session", id, 43200)
 	http.Redirect(w, r, "/", 303)
 }
 
-func (a *auth) identity(r *http.Request) string {
-	c, err := r.Cookie(a.cookieName("session"))
-	if err != nil {
-		return ""
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s := a.sessions[c.Value]
-	if time.Now().Before(s.until) {
-		return s.user
-	}
-	return ""
-}
-
-func (a *auth) api(r *http.Request) bool {
-	h := r.Header.Get("Authorization")
-	if h != "" {
-		return a.token != "" && subtle.ConstantTimeCompare([]byte(h), []byte("Bearer "+a.token)) == 1
-	}
-	return a.identity(r) != "" && (r.Method == "GET" || r.Header.Get("X-Aobako") == "1")
-}
-
-func (a *auth) routes(m *http.ServeMux, base string) {
+func (a *app) routes(m *http.ServeMux, base string) {
 	slots := make(chan struct{}, 4)
 	m.HandleFunc("POST /auth/login", func(w http.ResponseWriter, r *http.Request) {
-		if a.password == "" || r.Header.Get("Origin") != base {
+		if len(a.users) == 0 || r.Header.Get("Origin") != base {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
@@ -117,11 +103,12 @@ func (a *auth) routes(m *http.ServeMux, base string) {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		if bcrypt.CompareHashAndPassword([]byte(a.password), []byte(r.PostFormValue("password"))) != nil || r.PostFormValue("user") != a.user {
+		user := r.PostFormValue("user")
+		if bcrypt.CompareHashAndPassword([]byte(a.users[user]), []byte(r.PostFormValue("password"))) != nil {
 			http.Redirect(w, r, "/?error=1", 303)
 			return
 		}
-		a.login(w, r, a.user)
+		a.login(w, r, "local:"+user)
 	})
 	m.HandleFunc("POST /auth/logout", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Origin") != base {
@@ -129,9 +116,10 @@ func (a *auth) routes(m *http.ServeMux, base string) {
 			return
 		}
 		if c, err := r.Cookie(a.cookieName("session")); err == nil {
-			a.mu.Lock()
-			delete(a.sessions, c.Value)
-			a.mu.Unlock()
+			if err := a.update(r.Context(), func(i *index) error { delete(i.Sessions, digest(c.Value)); return nil }); err != nil {
+				storageError(w, err)
+				return
+			}
 		}
 		a.cookie(w, "session", "", -1)
 		http.Redirect(w, r, "/", 303)
@@ -180,7 +168,7 @@ func (a *auth) routes(m *http.ServeMux, base string) {
 		}
 		for _, email := range a.allowed {
 			if strings.EqualFold(strings.TrimSpace(email), claims.Email) {
-				a.login(w, r, claims.Email)
+				a.login(w, r, "oidc:"+strings.ToLower(claims.Email))
 				return
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"io"
 	"io/fs"
 	"log"
@@ -99,103 +100,233 @@ func storage() store {
 }
 
 type Site struct {
-	Name     string
-	URL      string
-	Updated  time.Time
-	Expires  *time.Time
-	Files    int
-	Bytes    int
-	Revision string
-	Paths    map[string]bool `json:",omitempty"`
+	Workspace string
+	Name      string
+	URL       string
+	Updated   time.Time
+	Expires   *time.Time
+	Files     int
+	Bytes     int
+	Revision  string
+	Paths     map[string]bool `json:",omitempty"`
 }
 type index struct {
-	Sites map[string]Site
-	Trash []string
+	Sites    map[string]Site
+	Trash    []string
+	Primary  string
+	Teams    map[string]Team
+	Sessions map[string]session
+	Tokens   map[string]token
 }
 type catalog struct {
-	sync.RWMutex
 	store
-	index
+	mu  sync.RWMutex
+	raw []byte
+	db  *pgxpool.Pool
 }
 
 const indexKey = "aobako.json"
 
 func openCatalog(s store) (*catalog, error) {
-	c := &catalog{store: s, index: index{Sites: map[string]Site{}}}
-	b, err := s.read(context.Background(), indexKey)
-	if errors.Is(err, fs.ErrNotExist) {
-		return c, nil
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	c := &catalog{store: s}
+	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
+		db, err := pgxpool.New(ctx, dsn)
+		if err != nil {
+			return nil, err
+		}
+		c.db = db
+		if err = c.initialize(ctx); err != nil {
+			db.Close()
+			return nil, err
+		}
+	} else {
+		if os.Getenv("REQUIRE_DATABASE") == "true" {
+			return nil, errors.New("DATABASE_URL required for shared metadata")
+		}
+		raw, err := c.seed(ctx)
+		if err != nil {
+			return nil, err
+		}
+		c.raw = raw
 	}
+	return c, nil
+}
+
+func (c *catalog) seed(ctx context.Context) ([]byte, error) {
+	raw, err := c.read(ctx, indexKey)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		raw = []byte(`{"Sites":{}}`)
+	}
+	idx, err := decode(raw)
 	if err != nil {
 		return nil, err
 	}
-	if err = json.Unmarshal(b, &c.index); err != nil || c.Sites == nil {
+	if idx.Primary == "" {
+		idx.Primary = env("INITIAL_OWNER", "local:"+env("LOCAL_USER", "admin"))
+		for k, site := range idx.Sites {
+			site.Workspace = personal(idx.Primary)
+			idx.Sites[k] = site
+		}
+	}
+	return json.Marshal(idx)
+}
+
+func decode(raw []byte) (*index, error) {
+	idx := &index{Teams: map[string]Team{}, Sessions: map[string]session{}, Tokens: map[string]token{}}
+	if err := json.Unmarshal(raw, idx); err != nil || idx.Sites == nil || idx.Teams == nil || idx.Sessions == nil || idx.Tokens == nil {
 		return nil, errors.New("invalid site index")
 	}
-	return c, nil
+	return idx, nil
+}
+
+func (c *catalog) initialize(ctx context.Context) error {
+	tx, err := c.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	if _, err = tx.Exec(ctx, "SELECT pg_advisory_xact_lock(42617259)"); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS aobako_catalog (id integer PRIMARY KEY, payload bytea NOT NULL)"); err != nil {
+		return err
+	}
+	var exists bool
+	if err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM aobako_catalog WHERE id=1)").Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		raw, err := c.seed(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO aobako_catalog VALUES (1,$1)", raw); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (c *catalog) snapshot(ctx context.Context) (*index, error) {
+	var raw []byte
+	if c.db == nil {
+		c.mu.RLock()
+		raw = c.raw
+		c.mu.RUnlock()
+	} else if err := c.db.QueryRow(ctx, "SELECT payload FROM aobako_catalog WHERE id=1").Scan(&raw); err != nil {
+		return nil, err
+	}
+	return decode(raw)
+}
+
+// Every mutation starts from the latest committed state. Never hold the SQL
+// row lock while uploading or deleting objects in the backing store.
+func (c *catalog) update(ctx context.Context, fn func(*index) error) error {
+	apply := func(raw []byte) ([]byte, error) {
+		idx, err := decode(raw)
+		if err != nil {
+			return nil, err
+		}
+		if err = fn(idx); err != nil {
+			return nil, err
+		}
+		return json.Marshal(idx)
+	}
+	if c.db == nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		raw, err := apply(c.raw)
+		if err != nil {
+			return err
+		}
+		if err = c.write(ctx, indexKey, raw); err == nil {
+			c.raw = raw
+		}
+		return err
+	}
+	tx, err := c.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+	var raw []byte
+	if err = tx.QueryRow(ctx, "SELECT payload FROM aobako_catalog WHERE id=1 FOR UPDATE").Scan(&raw); err != nil {
+		return err
+	}
+	raw, err = apply(raw)
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, "UPDATE aobako_catalog SET payload=$1 WHERE id=1", raw); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func key(rev, path string) string {
 	return "objects/" + rev + "-" + fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
 }
-
-func (c *catalog) save(ctx context.Context) error {
-	b, err := json.Marshal(c.index)
-	if err != nil {
-		return err
+func (i *index) retire(s Site) {
+	for p := range s.Paths {
+		i.Trash = append(i.Trash, key(s.Revision, p))
 	}
-	return c.write(ctx, indexKey, b)
 }
-
-// Commit the new revision and retirement list together. Call with write lock.
-func (c *catalog) replace(ctx context.Context, name string, next *Site) error {
-	old, ok := c.Sites[name]
-	prev := c.Trash
-	for p := range old.Paths {
-		c.Trash = append(c.Trash, key(old.Revision, p))
-	}
-	delete(c.Sites, name)
-	if next != nil {
-		c.Sites[name] = *next
-	}
-	if err := c.save(ctx); err != nil {
-		c.Trash = prev
-		delete(c.Sites, name)
-		if ok {
-			c.Sites[name] = old
-		}
-		return err
-	}
-	return nil
-}
-
 func (s Site) expired() bool { return s.Expires != nil && !time.Now().Before(*s.Expires) }
+
 func (c *catalog) clean() {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	c.Lock()
-	for n, s := range c.Sites {
-		if s.expired() {
-			if err := c.replace(ctx, n, nil); err != nil {
-				log.Print(err)
-			}
-		}
-	}
-	pending := append([]string(nil), c.Trash...)
-	c.Unlock()
-	if len(pending) == 0 {
+	idx, err := c.snapshot(ctx)
+	if err != nil {
+		log.Print(err)
 		return
 	}
-	var failed []string
-	for _, k := range pending {
-		if err := c.remove(ctx, k); err != nil {
-			failed = append(failed, k)
+	// Revision keys are never reused. Duplicate deletes by replicas are safe.
+	done := map[string]bool{}
+	for _, k := range idx.Trash {
+		if err := c.remove(ctx, k); err == nil {
+			done[k] = true
+		} else {
+			log.Print(err)
 		}
 	}
-	c.Lock()
-	defer c.Unlock()
-	c.Trash = append(failed, c.Trash[len(pending):]...)
-	if err := c.save(ctx); err != nil {
+	dirty := len(done) > 0
+	for _, s := range idx.Sites {
+		dirty = dirty || s.expired()
+	}
+	for _, s := range idx.Sessions {
+		dirty = dirty || time.Now().After(s.Until)
+	}
+	if !dirty {
+		return
+	}
+	err = c.update(ctx, func(i *index) error {
+		keep := i.Trash[:0]
+		for _, k := range i.Trash {
+			if !done[k] {
+				keep = append(keep, k)
+			}
+		}
+		i.Trash = keep
+		for id, s := range i.Sessions {
+			if time.Now().After(s.Until) {
+				delete(i.Sessions, id)
+			}
+		}
+		for n, s := range i.Sites {
+			if s.expired() {
+				i.retire(s)
+				delete(i.Sites, n)
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		log.Print(err)
 	}
 }
