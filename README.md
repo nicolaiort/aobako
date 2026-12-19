@@ -4,6 +4,8 @@ Publish a ZIP of static files to a public subdomain. Give each pull request a st
 
 ![Aobako dashboard with four previews and their expiration times](docs/dashboard.png)
 
+**Why aobako?** The name combines Aoi Miyamori from *SHIROBAKO* with the idea of a preview copy shared before release.
+
 ## Run locally
 
 Use Go 1.27.3 or later. These Bash commands keep the password out of shell history.
@@ -22,6 +24,18 @@ Open [localhost:8080](http://localhost:8080) and sign in as `admin`. The default
 | Sign in | Publish a ZIP |
 | --- | --- |
 | ![Local login and OpenID Connect](docs/login.png) | ![Upload dialog with a seven-day expiry](docs/publish.png) |
+
+## Workspaces and access
+
+Each account starts in a personal workspace. Select **New team** to create a shared workspace, then **Manage access** to add existing accounts by ID (for example `local:alex` or `oidc:alex@example.org`). The creator owns the team. Members can list, upload, replace and delete team previews. Only the owner can change membership and manage deployment tokens.
+
+![Team membership and deployment tokens](docs/team.png)
+
+Generate a token in the intended workspace and copy it immediately. Only its hash is stored. Each token operates on one workspace, including when you omit the workspace header. Removing a member revokes their session access to that workspace on the next request. Revoke any shared CI credentials separately. Preview **links remain public**.
+
+The initial operator retains the original URLs such as `pr-42.preview.example.com`. Other workspaces receive a unique prefix within the same DNS label, for example `t…--pr-42.preview.example.com`. Use the URL returned by the API. Names can be reused across workspaces. The prefix counts toward the 63-character DNS limit. Labels matching `^[ut][a-z0-9]+--` are reserved for namespaces.
+
+Browser sessions use `GET /api/workspaces` to discover accessible IDs and `X-Workspace` to select one for site operations. The default is personal. Session writes require `X-Aobako: 1`. The dashboard uses `POST /api/workspaces` with JSON fields `Action`, `ID` and `Value`. Actions are `create` (team name, omit ID), `add` or `remove` (account ID), `issue` (token name) and `revoke` (token ID). These operations require a signed-in user.
 
 ## Publish from a terminal or CI
 
@@ -59,8 +73,11 @@ curl -fsS -H "Authorization: Bearer $API_TOKEN" -X DELETE "$BASE_URL/api/sites/p
 | --- | --- |
 | `BASE_URL` | External dashboard origin without trailing slash. Defaults to `http://localhost:8080` |
 | `LISTEN` | HTTP address, default `:8080` |
-| `LOCAL_USER`, `LOCAL_PASSWORD_HASH` | One local operator, default username `admin`. Generate the bcrypt hash with `aobako hash` on stdin |
-| `API_TOKEN` | Optional shared bearer token. Use a random secret and rotate by restarting |
+| `LOCAL_USER`, `LOCAL_PASSWORD_HASH` | Local operator, default username `admin`. Generate the bcrypt hash with `aobako hash` on stdin |
+| `API_TOKEN` | Optional bootstrap token scoped to the initial owner’s personal workspace. Prefer revocable workspace tokens |
+| `LOCAL_USERS` | Additional local accounts as a JSON object mapping usernames to bcrypt hashes |
+| `INITIAL_OWNER` | Initial owner of existing previews, defaults to `local:<LOCAL_USER>`. Set explicitly for OIDC-only setups before first use |
+| `DATABASE_URL` | PostgreSQL DSN for shared metadata, required with multiple replicas |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | OpenID Connect discovery and confidential client credentials |
 | `OIDC_EMAILS` | Comma-separated allowlist of verified email addresses |
 | `DATA_DIR` | Disk storage, default `data` or `/data` in the container |
@@ -68,9 +85,18 @@ curl -fsS -H "Authorization: Bearer $API_TOKEN" -X DELETE "$BASE_URL/api/sites/p
 | `S3_ENDPOINT`, `S3_REGION` | Origin without trailing slash, default `https://s3.amazonaws.com`, and optional region |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_SESSION_TOKEN` | S3 credentials. Session token optional |
 
-Enable local login, OIDC or both. Register `$BASE_URL/auth/callback` with the provider and enable authorization code flow with PKCE and scopes `openid email`. The ID token must include a verified email. Browser sessions last 12 hours and end on restart. All operators share one workspace with full access to every preview.
+Enable local login, OIDC or both. Register `$BASE_URL/auth/callback` with the provider and enable authorization code flow with PKCE and scopes `openid email`. The ID token must include a verified email. Browser sessions last 12 hours and are shared across replicas. Account IDs use the local username or lowercased verified OIDC email. Reassigning an identifier transfers its workspace access. Keep the trusted issuer and account assignments stable.
 
 **Preview files are public.** Use a dedicated domain separate from sensitive applications and domain-wide cookies. Publish trusted static files only. Reusing a hostname also reuses its browser storage. Service worker script requests are blocked. The server resolves directory URLs ending in a slash to `index.html`.
+
+## Releases
+
+A stable Git tag such as `v1.2.3` or `1.2.3` triggers the [release workflow](.github/workflows/release.yml). Published GitHub Releases also trigger it, including prerelease versions such as `v1.2.3-rc.1`. Existing artifacts are skipped. The workflow uses the repository token with package write permission.
+
+- Container for Linux amd64 and arm64: `ghcr.io/<owner>/aobako:1.2.3`
+- Helm OCI chart with the matching image: `oci://ghcr.io/<owner>/charts/aobako`
+
+Replace `<owner>` with the lowercase GitHub owner. Create the Secret as described below, then install the packaged chart with `helm upgrade --install aobako oci://ghcr.io/<owner>/charts/aobako --version 1.2.3 -f values.yaml`.
 
 ## Kubernetes
 
@@ -91,7 +117,22 @@ helm upgrade --install aobako ./chart \
 
 The [chart defaults](chart/values.yaml) use a retained 5 GiB PVC. For S3, set `storage.s3Bucket`, configure `env.S3_ENDPOINT` and `env.S3_REGION`, and put credentials in the existing Secret. Grant object read, write and delete plus permission to detect missing keys. Add OIDC variables to the same Secret. Restart the Deployment after changing secrets.
 
-Run **one replica per storage location**. The process keeps the catalog in memory and commits it to `aobako.json` after writing each revision. Back up the entire storage location. Changing storage backends does not migrate files. An interrupted upload can leave unreferenced objects. Bucket versioning can retain deleted data according to your lifecycle policy.
+### Multiple replicas
+
+Set `replicaCount: 2` or higher and add `DATABASE_URL` to the existing Secret. Use a dedicated PostgreSQL database with permission to create the catalog table. Use identical configuration and the same object storage on every pod. Choose a shared S3 bucket or a shared PVC with `storage.accessMode: ReadWriteMany`. The chart rejects multiple replicas on a ReadWriteOnce volume. No sticky sessions are needed.
+
+```yaml
+replicaCount: 2
+baseURL: https://preview.example.com
+storage:
+  s3Bucket: aobako-previews
+env:
+  S3_REGION: eu-central-1
+```
+
+Without PostgreSQL, run a single process. It saves the catalog as `aobako.json` alongside the objects. With PostgreSQL, reads use current committed state and updates serialize on one catalog row. This favors small installations. Blob uploads happen outside the transaction and the server checks permissions again at publication.
+
+**Upgrade from the original shared workspace** by backing up the store and stopping all old pods first. Set `INITIAL_OWNER` before the first start. The initial operator receives all old sites. Rotate any previously shared `API_TOKEN`. When PostgreSQL starts with an empty catalog it imports the existing index once. Verify the migration before scaling up. PostgreSQL then owns the metadata. Never fall back to the stale file or run both modes against the same objects. Back up the database together with the object store. Interrupted uploads can leave unreferenced objects. Bucket versioning can retain deleted data according to your lifecycle policy.
 
 ## Tests
 
@@ -106,6 +147,6 @@ tests/kind.sh disk
 tests/kind.sh s3
 ```
 
-The scripts require Bash, Podman, kind, kubectl, Helm, Go, Node.js, Python 3, OpenSSL and curl with SigV4 support. Each creates and removes an isolated kind cluster. The disk test uses local login and a PVC. The S3 test runs MinIO and Dex, signs in through OIDC and uses ports 15556 and 19900 in addition to the dashboard port (18081 by default). Override `PORT`, `MINIO_IMAGE` or the Chromium executable `CHROME` as needed.
+The scripts require Bash, Podman, kind, kubectl, Helm, Go, Node.js, Python 3, OpenSSL and curl with SigV4 support. Each creates and removes an isolated kind cluster. The disk test uses local login and a PVC. The S3 test runs two replicas with PostgreSQL, MinIO and Dex, signs in through OIDC and checks concurrent writes, access controls and revocation across both pods. It uses ports 15556, 19081, 19082 and 19900 in addition to the dashboard port (18081 by default). Override `PORT`, `MINIO_IMAGE` or the Chromium executable `CHROME` as needed.
 
 Playwright tests upload, JavaScript execution on a subdomain, replacement, search, mobile layout, deletion and logout via port forwarding. Set `SCREENSHOTS=1` on the S3 test to regenerate the README images. The fixture credentials and HTTP issuer are for disposable clusters only.
