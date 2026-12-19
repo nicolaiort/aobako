@@ -118,7 +118,7 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Referrer-Policy", "same-origin")
 		if strings.HasPrefix(r.URL.Path, "/api/") && !a.api(r) {
 			http.Error(w, "Unauthorized", 401)
 			return
