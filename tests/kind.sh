@@ -41,7 +41,7 @@ if [[ "$mode" == s3 ]]; then
   load_image "$pg"
   kubectl run pg --image="$pg" --env=POSTGRES_PASSWORD="$TEST_PASSWORD" --expose --port=5432
   rustfs=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.1.0}
-  dex=ghcr.io/dexidp/dex:v2.44.0
+  dex=ghcr.io/dexidp/dex:v2.46.1
   load_image "$rustfs"
   load_image "$dex"
   kubectl run rustfs --image="$rustfs" --port=9000 --expose \
@@ -65,7 +65,7 @@ staticPasswords:
   userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
 YAML
   kubectl create configmap dex --from-file="$work/dex.yaml"
-  kubectl run dex --image="$dex" --expose --port=5556 --overrides='{"spec":{"volumes":[{"name":"cfg","configMap":{"name":"dex"}}],"containers":[{"name":"dex","image":"ghcr.io/dexidp/dex:v2.44.0","args":["dex","serve","/cfg/dex.yaml"],"ports":[{"containerPort":5556}],"volumeMounts":[{"name":"cfg","mountPath":"/cfg"}]}]}}'
+  kubectl run dex --image="$dex" --expose --port=5556 --overrides='{"spec":{"volumes":[{"name":"cfg","configMap":{"name":"dex"}}],"containers":[{"name":"dex","image":"ghcr.io/dexidp/dex:v2.46.1","args":["dex","serve","/cfg/dex.yaml"],"ports":[{"containerPort":5556}],"volumeMounts":[{"name":"cfg","mountPath":"/cfg"}]}]}}'
   kubectl wait --for=condition=ready pod/dex pod/rustfs --timeout=90s
   kubectl wait --for=condition=ready pod/pg --timeout=90s
   forward rustfs 19900:9000
