@@ -1,0 +1,4 @@
+/data/
+/aobako
+*.env
+node_modules/
