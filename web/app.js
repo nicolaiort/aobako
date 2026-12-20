@@ -34,7 +34,11 @@ if ($("#sites")) {
       headers: { "X-Aobako": "1", ...options.headers },
     });
     if (response.status === 401) location.reload();
-    if (!response.ok) throw Error(await response.text());
+    if (!response.ok) {
+      const error = Error(await response.text());
+      error.status = response.status;
+      throw error;
+    }
     if (response.status !== 204) return response.json();
   }
   function relative(ms) {
@@ -84,7 +88,7 @@ if ($("#sites")) {
       expiry.setAttribute("aria-label", site.Name + " · " + expiry.title);
       expiry.classList.toggle("soon", left < 86400000);
       expiry.onclick = () => editExpiry(site, date);
-      const [copy, replace, footer, del] =
+      const [copy, replace, footer, move, del] =
         row.querySelectorAll(".actions button");
       copy.onclick = async () => {
         try {
@@ -96,6 +100,8 @@ if ($("#sites")) {
       };
       replace.onclick = () => openUpload(site.Name);
       footer.onclick = () => editFooter(site);
+      move.hidden = spaces.length < 2;
+      move.onclick = () => openMove(site);
       del.onclick = () => {
         $("#remove p").textContent =
           site.Name + " will go offline immediately. This cannot be undone.";
@@ -190,6 +196,59 @@ if ($("#sites")) {
         notify("Footer saved");
       } catch (error) {
         message.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
+  }
+  function openMove(site) {
+    const dialog = $("#move");
+    const editor = dialog.querySelector("form");
+    const { workspace, label } = editor.elements;
+    const message = editor.querySelector('[role="alert"]');
+    $("#move-source").textContent = new URL(site.URL).host;
+    const targets = spaces.filter((x) => x.ID !== current.ID);
+    workspace.replaceChildren(...targets.map(workspaceOption));
+    label.value = site.Name;
+    message.textContent = "";
+    function updateDestination() {
+      const target = targets[workspace.selectedIndex];
+      const host = target.Prefix + label.value;
+      const tooLong = host.length > 63;
+      label.setCustomValidity(tooLong ? "Choose a shorter subdomain." : "");
+      $("#move-url").textContent = tooLong
+        ? "Use at most " + (63 - target.Prefix.length) + " characters."
+        : "New link: " + location.protocol + "//" + host + "." + domain;
+      message.textContent = "";
+    }
+    workspace.onchange = label.oninput = updateDestination;
+    updateDestination();
+    editor.onsubmit = async (event) => {
+      event.preventDefault();
+      const save = editor.querySelector(".primary");
+      save.disabled = true;
+      try {
+        const moved = await api("/" + site.Name + "/move", {
+          method: "POST",
+          body: JSON.stringify({
+            Workspace: workspace.value,
+            Name: label.value,
+            Revision: site.Revision,
+          }),
+        });
+        dialog.close();
+        await select(moved.Workspace);
+        notify("Moved to " + current.Name);
+      } catch (error) {
+        message.textContent =
+          {
+            400: "Choose a valid, non-reserved subdomain.",
+            403: "You no longer have access to both workspaces.",
+            404: "This preview is no longer available.",
+            409: "That subdomain is taken. Choose another one.",
+            412: "This preview has changed. Reload before moving it.",
+          }[error.status] || error.message;
       } finally {
         save.disabled = false;
       }
@@ -295,17 +354,15 @@ if ($("#sites")) {
     render();
     await refresh();
   }
+  function workspaceOption(x) {
+    return new Option(
+      x.Name + (x.ID.startsWith("t") ? " · " + x.ID.slice(-5) : ""),
+      x.ID,
+    );
+  }
   async function load(id) {
     spaces = await call("/api/workspaces");
-    picker.replaceChildren(
-      ...spaces.map(
-        (x) =>
-          new Option(
-            x.Name + (x.ID.startsWith("t") ? " · " + x.ID.slice(-5) : ""),
-            x.ID,
-          ),
-      ),
-    );
+    picker.replaceChildren(...spaces.map(workspaceOption));
     await select(id);
   }
   async function mutate(action, value, dialog) {

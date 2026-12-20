@@ -24,6 +24,7 @@
 <div class="actions"><button aria-label="Copy URL" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4Q15 2 13 2H5Q2 2 2 5V13Q2 15 5 15"/></svg></button>
 <button aria-label="Replace" title="Replace"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg></button>
 <button aria-label="Edit footer" title="Edit footer"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18M8 17h8"/></svg></button>
+<button aria-label="Move to workspace" title="Move to workspace"><svg viewBox="0 0 24 24"><path d="M4 20h15q2 0 2-2V8q0-2-2-2h-8L9 4H4q-2 0-2 2v12q0 2 2 2ZM7 13h9m-3-3 3 3-3 3"/></svg></button>
 <button aria-label="Delete" title="Delete"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button></div></article></template>
 <dialog id="settings">
 <h2>Manage access</h2><p id="identity"></p>
@@ -31,7 +32,7 @@
 <h3>Team members</h3>
 <div id="people"></div>
 <form data-action="add"><label>Account ID<input required placeholder="local:alex or oidc:alex@example.com"></label><button>Add member</button></form>
-<p>Members can publish, replace and delete every preview in this team.</p>
+<p>Members can publish, replace, move and delete every preview in this team.</p>
 </section>
 <h3>Deployment tokens</h3><div id="keys"></div>
 <form data-action="issue"><label>Token name<input required maxlength="60" placeholder="GitHub Actions"></label><button>Generate</button></form>
@@ -60,6 +61,15 @@
 <details><summary>Default footer</summary>{{if .Footer}}<div class="legal">{{.Footer}}</div>{{else}}<p>No default configured.</p>{{end}}</details>
 <p role="alert"></p>
 <div class="buttons"><button type="button" id="inherit">Use default</button><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div>
+</form></dialog>
+<dialog id="move"><form>
+<h2>Move to workspace</h2><p id="move-source"></p>
+<label>Destination workspace<select name="workspace" required></select></label>
+<label>Subdomain<input name="label" required pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?"></label>
+<p id="move-url"></p>
+<p>The old link will stop working. Members of the destination workspace will be able to manage this preview.</p>
+<p role="alert"></p>
+<div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Move preview</button></div>
 </form></dialog>
 <dialog id="remove"><h2>Delete preview?</h2><p></p><div class="buttons"><button class="cancel">Cancel</button><button class="danger">Delete preview</button></div></dialog>
 <div id="toast" role="status" hidden></div>

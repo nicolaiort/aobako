@@ -165,6 +165,28 @@ sys.stdout.buffer.write(b.getvalue())
     await page.click("#keys button");
     await page.waitForSelector("#keys button", { state: "detached" });
     await page.click("#settings .cancel");
+    const teamID = await page.inputValue("#workspace");
+    await page.selectOption("#workspace", { index: 0 });
+    const moving = page.locator("article").filter({ hasText: "docs-refresh" });
+    const original = await moving.locator("a").getAttribute("href");
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const target of [teamID, await page.inputValue("#workspace")]) {
+      const previous = await moving.locator("a").getAttribute("href");
+      await moving.locator('[title="Move to workspace"]').click();
+      await page.selectOption("#move select", target);
+      const next = (await page.textContent("#move-url")).replace(
+        "New link: ",
+        "",
+      );
+      await page.click("#move .primary");
+      await page.waitForSelector("#move", { state: "hidden" });
+      await moving.locator("a").waitFor();
+      assert.equal(await moving.locator("a").getAttribute("href"), next);
+      assert.equal((await preview.goto(previous)).status(), 404);
+      assert.equal((await preview.goto(next)).status(), 200);
+      assert.equal(await preview.textContent("h1"), "docs-refresh");
+    }
+    assert.equal(await moving.locator("a").getAttribute("href"), original);
     await page.click(".plain");
     await page.waitForSelector("input[name=user]");
     assert.equal(

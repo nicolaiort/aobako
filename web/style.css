@@ -192,7 +192,7 @@ dialog,
 }
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 2.4fr) 1fr 1fr minmax(90px, 0.95fr) 158px;
+  grid-template-columns: minmax(0, 2.4fr) 1fr 1fr minmax(90px, 0.95fr) 198px;
   align-items: center;
   gap: 12px;
   padding: 19px 24px;
@@ -408,7 +408,7 @@ label select,
     background-position: right bottom;
   }
   .row {
-    grid-template-columns: minmax(0, 2fr) 1fr 1fr 158px;
+    grid-template-columns: minmax(0, 2fr) 1fr 1fr 198px;
   }
   .row > :nth-child(2) {
     display: none;

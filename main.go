@@ -118,6 +118,7 @@ func (a *app) handler() http.Handler {
 	m.HandleFunc("PUT /api/sites/{name}", a.publish)
 	m.HandleFunc("POST /api/sites", a.publish)
 	m.HandleFunc("DELETE /api/sites/{name}", a.deleteSite)
+	m.HandleFunc("POST /api/sites/{name}/move", a.moveSite)
 	m.HandleFunc("PUT /api/sites/{name}/expiry", a.setExpiry)
 	m.HandleFunc("PUT /api/sites/{name}/footer", a.setFooter)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -308,6 +309,62 @@ func (a *app) setExpiry(w http.ResponseWriter, r *http.Request) {
 
 var reserved = regexp.MustCompile("^[ut][a-z0-9]+--")
 
+func (i *index) validLabel(id, name string) bool {
+	prefix := i.prefix(id)
+	return slug.MatchString(name) && len(prefix+name) <= 63 &&
+		(prefix != "" || !reserved.MatchString(name) || i.Sites[name].Workspace == id)
+}
+
+func (a *app) moveSite(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "" {
+		failure(w, problem(403))
+		return
+	}
+	var input struct{ Workspace, Name, Revision string }
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil {
+		failure(w, problem(400))
+		return
+	}
+	var moved Site
+	err := a.update(r.Context(), func(i *index) error {
+		source, err := a.access(i, r)
+		if err != nil {
+			return err
+		}
+		if i.role(a.identity(i, r), input.Workspace) == "" {
+			return problem(403)
+		}
+		if source == input.Workspace || !i.validLabel(input.Workspace, input.Name) {
+			return problem(400)
+		}
+		from := i.prefix(source) + r.PathValue("name")
+		site, ok := i.Sites[from]
+		if !ok || site.Workspace != source || site.expired() {
+			return problem(404)
+		}
+		if site.Revision != input.Revision {
+			return problem(412)
+		}
+		to := i.prefix(input.Workspace) + input.Name
+		if old, exists := i.Sites[to]; exists {
+			if old.Workspace != input.Workspace || !old.expired() {
+				return problem(409)
+			}
+			i.retire(old)
+		}
+		delete(i.Sites, from)
+		site.Workspace, site.Name = input.Workspace, input.Name
+		i.Sites[to] = site
+		moved = a.public(to, site)
+		return nil
+	})
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	respond(w, moved)
+}
+
 func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 	i, err := a.snapshot(r.Context())
 	if err != nil {
@@ -331,7 +388,7 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		n = "p-" + strings.ToLower(rand.Text()[:12])
 	}
 	host := i.prefix(id) + n
-	if !slug.MatchString(n) || len(host) > 63 || i.prefix(id) == "" && reserved.MatchString(n) && i.Sites[host].Workspace != id {
+	if !i.validLabel(id, n) {
 		http.Error(w, "Invalid or reserved preview label", 400)
 		return
 	}

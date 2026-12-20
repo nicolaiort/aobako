@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -199,5 +201,67 @@ func TestRequireDatabase(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	if _, err := openCatalog(disk(t.TempDir())); err == nil {
 		t.Fatal("shared deployment fell back to the local catalog")
+	}
+}
+
+func TestMoveSite(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	t.Setenv("REQUIRE_DATABASE", "")
+	t.Setenv("INITIAL_OWNER", "local:admin")
+	c, err := openCatalog(disk(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, _ := url.Parse("https://preview.example.com")
+	a := app{catalog: c, base: base, auth: auth{token: "token", users: map[string]string{"admin": "hash"}}}
+	user := "local:admin"
+	owner := personal(user)
+	end := time.Now().UTC().Add(time.Hour)
+	site := Site{Name: "sample", Workspace: owner, Revision: "v1", Expires: &end, FooterMarkdown: "footer", Paths: map[string]bool{"index.html": true}}
+	err = c.update(t.Context(), func(i *index) error {
+		i.Sessions[digest("ok")] = session{user, end}
+		i.Teams["t1"] = Team{Owner: "local:alex", Members: map[string]bool{user: true}}
+		i.Sites["sample"] = site
+		i.Sites["t1--taken"] = Site{Workspace: "t1", Name: "taken", Revision: "v2"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := a.handler()
+	move := func(from, target, name, revision, token string, want int) {
+		t.Helper()
+		data, _ := json.Marshal(map[string]string{"Workspace": target, "Name": name, "Revision": revision})
+		r := httptest.NewRequest("POST", base.String()+"/api/sites/sample/move", bytes.NewReader(data))
+		r.AddCookie(&http.Cookie{Name: "session", Value: "ok"})
+		r.Header.Set("X-Aobako", "1")
+		r.Header.Set("X-Workspace", from)
+		r.Header.Set("Authorization", token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("move %s to %s/%s: got %d want %d", from, target, name, w.Code, want)
+		}
+	}
+	move(owner, "t1", "sample", "v1", "Bearer token", 403)
+	move(owner, "t2", "sample", "v1", "", 403)
+	move("t2", owner, "sample", "v1", "", 403)
+	move(owner, owner, "sample", "v1", "", 400)
+	move(owner, "t1", "bad.name", "v1", "", 400)
+	move(owner, "t1", strings.Repeat("a", 60), "v1", "", 400)
+	move(owner, "t1", "sample", "old", "", 412)
+	move(owner, "t1", "taken", "v1", "", 409)
+	move(owner, "t1", "renamed", "v1", "", 200)
+	move(owner, "t1", "again", "v1", "", 404)
+	i, err := c.snapshot(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	site.Name, site.Workspace = "renamed", "t1"
+	if got := i.Sites["t1--renamed"]; !reflect.DeepEqual(got, site) {
+		t.Fatalf("moved preview changed: got %+v, want %+v", got, site)
+	}
+	if len(i.Trash) != 0 || len(i.Sites) != 2 || i.Sites["t1--taken"].Revision != "v2" {
+		t.Fatalf("unexpected move result: %+v", i.Sites)
 	}
 }
