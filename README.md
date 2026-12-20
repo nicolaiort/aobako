@@ -151,7 +151,7 @@ Replace `<owner>` with the lowercase GitHub owner. Create the Secret as describe
 Build the image and push to your registry. Replace the example host, image and TLS secret below. Create DNS records for both the dashboard and the wildcard pointing to your ingress controller. The TLS certificate must cover both names. Preserve the Host header and allow ZIP request bodies up to 64 MiB at the proxy.
 
 ```bash
-image=registry.example.com/aobako:0.3.0
+image=registry.example.com/aobako:0.3.1
 podman build -t "$image" .
 podman push "$image"
 kubectl create secret generic aobako \
