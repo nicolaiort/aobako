@@ -1,1 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path fill="#183680" d="M4 13l16-9 16 9v15l-16 9-16-9z"/><path fill="#4879f5" d="M4 13l16 9v15L4 28z"/><path fill="#214ec9" d="M36 13L20 22v15l16-9z"/><path fill="#97dfff" d="M4 13l16 9-4 6L0 19zm16 9 16-9 4 6-16 9z"/><path fill="#699eff" d="M4 13l16-9-5-4L0 8zm16-9 16 9 4-5-15-8z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><title>Aobako · Donut</title><path fill="#679cff" d="M12 63 2 47Q0 44 4 42L51 22 64 40 77 22 124 42Q128 44 126 47L116 63Z"/>
+<path fill="#12317d" d="M12 62 64 39 116 62 64 96Z"/><circle cx="64" cy="42" r="20" fill="#993f21"/><circle cx="64" cy="46" r="12" fill="#142f76"/><circle cx="64" cy="45" r="32" fill="none" stroke="#dc651d" stroke-width="23"/>
+<circle cx="64" cy="42" r="30" fill="none" stroke="#ffb332" stroke-width="23"/><path fill="#ff688a" fill-rule="evenodd" d="M26 40C26 20 44 4 64 4S102 21 102 41Q99 53 94 46Q88 41 86 55Q83 65 77 57Q72 51 67 60Q60 69 55 58Q51 49 45 56Q38 63 37 50Q37 43 32 46Q26 49 26 40M48 42a16 16 0 1 0 32 0 16 16 0 1 0-32 0"/>
+<g fill="none" stroke-linecap="round" stroke-width="4"><path stroke="#fff9dc" d="m37 31 5 1m11-17 4 4m25 4 5-2m-5 20 3 3"/><path stroke="#8ff3ff" d="m42 19 3 4m24-6 4-4m18 18 2 5m-51 8 3-3"/></g><path fill="#4079fa" d="M12 62 64 84V125L15 103Q12 102 12 99Z"/>
+<path fill="#204bce" d="M116 62 64 84V125L113 103Q116 102 116 99Z"/>
+<path fill="#99e2ff" d="M12 62 64 84 54 99Q53 101 50 100L3 79Q0 78 2 75Z"/>
+<path fill="#68b5ff" d="M116 62 64 84 74 99Q75 101 78 100L125 79Q128 78 126 75Z"/></svg>
