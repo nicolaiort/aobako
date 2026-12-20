@@ -59,12 +59,20 @@ if ($("#sites")) {
       (s) => !s.Expires || Date.parse(s.Expires) > Date.now(),
     );
     $("output").textContent = active.length;
-    for (const site of active.filter((s) => s.Name.includes(query))) {
+    for (const site of active.filter(
+      (s) =>
+        s.Name.includes(query) || s.DisplayName?.toLowerCase().includes(query),
+    )) {
       const row = $("#row").content.firstElementChild.cloneNode(true);
       const find = (sel) => row.querySelector(sel);
       find("a").href = site.URL;
-      find("a").textContent = site.Name;
-      find(".tile").textContent = site.Name[0].toUpperCase();
+      const title = site.DisplayName || site.Name;
+      find("a").textContent = title;
+      find("a").title = title;
+      find(".tile").textContent = String.fromCodePoint(
+        title.codePointAt(0),
+      ).toUpperCase();
+      find(".rename").onclick = () => editName(site);
       find(".url").textContent = new URL(site.URL).host;
       find(".size").textContent =
         site.Bytes < 1024
@@ -137,6 +145,35 @@ if ($("#sites")) {
     } catch (e) {
       $("#sites").textContent = "Failed to load previews. " + e.message;
     }
+  }
+  function editName(site) {
+    const dialog = $("#rename");
+    const editor = dialog.querySelector("form");
+    const field = editor.elements.displayName;
+    const message = editor.querySelector('[role="alert"]');
+    $("#rename-host").textContent = new URL(site.URL).host;
+    field.placeholder = site.Name;
+    field.value = site.DisplayName || "";
+    message.textContent = "";
+    editor.onsubmit = async (event) => {
+      event.preventDefault();
+      const save = editor.querySelector(".primary");
+      save.disabled = true;
+      try {
+        await api("/" + site.Name + "/display-name", {
+          method: "PUT",
+          body: field.value.trim(),
+        });
+        dialog.close();
+        await refresh();
+        notify("Display name saved");
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
   }
   const expiryForm = $("#expiry-editor form");
   const duration = expiryForm.elements.duration;
@@ -257,6 +294,7 @@ if ($("#sites")) {
   }
   function openUpload(name = "") {
     form.reset();
+    $("#new-display-name").hidden = !!name;
     slug.maxLength = 63 - current.Prefix.length;
     slug.value = name;
     slug.readOnly = !!name;
@@ -293,7 +331,10 @@ if ($("#sites")) {
     const label = button.textContent;
     button.textContent = "Uploading…";
     try {
-      await api("/" + slug.value + "?ttl=" + ttl.value, {
+      const query = new URLSearchParams({ ttl: ttl.value });
+      const displayName = form.elements.displayName.value.trim();
+      if (!slug.readOnly && displayName) query.set("displayName", displayName);
+      await api("/" + slug.value + "?" + query, {
         method: "PUT",
         headers: slug.readOnly ? {} : { "If-None-Match": "*" },
         body: archive.files[0],

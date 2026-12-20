@@ -100,6 +100,7 @@ func storage() store {
 }
 
 type Site struct {
+	DisplayName    string `json:",omitempty"`
 	FooterMarkdown string `json:",omitempty"`
 	Workspace      string
 	Name           string

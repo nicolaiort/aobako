@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -119,6 +121,7 @@ func (a *app) handler() http.Handler {
 	m.HandleFunc("POST /api/sites", a.publish)
 	m.HandleFunc("DELETE /api/sites/{name}", a.deleteSite)
 	m.HandleFunc("POST /api/sites/{name}/move", a.moveSite)
+	m.HandleFunc("PUT /api/sites/{name}/display-name", a.setDisplayName)
 	m.HandleFunc("PUT /api/sites/{name}/expiry", a.setExpiry)
 	m.HandleFunc("PUT /api/sites/{name}/footer", a.setFooter)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -296,6 +299,22 @@ func expiry(start time.Time, ttl time.Duration) *time.Time {
 	return &end
 }
 
+func validDisplayName(name string) bool {
+	return utf8.ValidString(name) && utf8.RuneCountInString(name) <= 80 && strings.IndexFunc(name, unicode.IsControl) < 0
+}
+
+func (a *app) setDisplayName(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	name := strings.TrimSpace(string(raw))
+	if err != nil || !validDisplayName(name) {
+		http.Error(w, "Use a single line of up to 80 characters", 400)
+		return
+	}
+	a.editSite(w, r, func(site *Site) {
+		site.DisplayName = name
+	})
+}
+
 func (a *app) setExpiry(w http.ResponseWriter, r *http.Request) {
 	ttl, err := time.ParseDuration(r.URL.Query().Get("ttl"))
 	if err != nil || ttl < 0 {
@@ -393,7 +412,13 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s := Site{Workspace: id, Name: n, Revision: rand.Text(), Paths: map[string]bool{}}
-	duration := r.URL.Query().Get("ttl")
+	query := r.URL.Query()
+	s.DisplayName = strings.TrimSpace(query.Get("displayName"))
+	if !validDisplayName(s.DisplayName) {
+		http.Error(w, "Use a single line of up to 80 characters", 400)
+		return
+	}
+	duration := query.Get("ttl")
 	if duration == "" {
 		duration = "0"
 	}
@@ -443,6 +468,9 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		default:
 			if !old.expired() {
 				s.FooterMarkdown = old.FooterMarkdown
+				if !query.Has("displayName") {
+					s.DisplayName = old.DisplayName
+				}
 			}
 			latest.retire(old)
 			latest.Sites[host] = s

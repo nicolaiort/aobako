@@ -76,8 +76,9 @@ func TestLifecycle(t *testing.T) {
 	check("PUT", api+"/pr-42", data, false, 401)
 	check("PUT", api+"/Invalid", data, true, 400)
 	check("PUT", api+"/pr-42?ttl=-1h", data, true, 400)
+	check("PUT", api+"/pr-42?displayName="+strings.Repeat("x", 81), data, true, 400)
 	var original Site
-	if err := json.Unmarshal([]byte(check("PUT", api+"/pr-42", data, true, 200)), &original); err != nil {
+	if err := json.Unmarshal([]byte(check("PUT", api+"/pr-42?displayName=First+draft", data, true, 200)), &original); err != nil {
 		t.Fatal(err)
 	}
 	endpoint := api + "/pr-42/expiry"
@@ -93,6 +94,13 @@ func TestLifecycle(t *testing.T) {
 		}
 		return sites[0]
 	}
+	if listed().DisplayName != "First draft" {
+		t.Fatal("missing initial display name")
+	}
+	rename := api + "/pr-42/display-name"
+	check("PUT", rename, []byte("test"), false, 401)
+	check("PUT", rename, []byte("a\nb"), true, 400)
+	check("PUT", rename, []byte("  Über uns & Team  "), true, 204)
 	before := time.Now()
 	check("PUT", endpoint+"?ttl=24h", nil, true, 204)
 	a = start()
@@ -100,8 +108,8 @@ func TestLifecycle(t *testing.T) {
 	if got.Expires == nil || got.Expires.Before(before.Add(24*time.Hour)) || got.Expires.After(time.Now().Add(24*time.Hour)) {
 		t.Fatalf("unexpected expiration: %v", got.Expires)
 	}
-	if got.Revision != original.Revision || !got.Updated.Equal(original.Updated) {
-		t.Fatal("expiration change modified deployment")
+	if got.DisplayName != "Über uns & Team" || got.URL != original.URL || got.Revision != original.Revision || !got.Updated.Equal(original.Updated) {
+		t.Fatal("metadata update failed or changed deployment")
 	}
 	check("PUT", endpoint+"?ttl=0", nil, true, 204)
 	if listed().Expires != nil {
@@ -116,6 +124,13 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal("broken publish replaced old content")
 	}
 	check("PUT", api+"/pr-42", bundle(t, "index.html", "two"), true, 200)
+	if listed().DisplayName != "Über uns & Team" {
+		t.Fatal("replacement lost display name")
+	}
+	check("PUT", rename, nil, true, 204)
+	if listed().DisplayName != "" {
+		t.Fatal("display name not cleared")
+	}
 	if check("GET", site, nil, false, 200) != "two" {
 		t.Fatal("failed replacement")
 	}
@@ -217,7 +232,7 @@ func TestMoveSite(t *testing.T) {
 	user := "local:admin"
 	owner := personal(user)
 	end := time.Now().UTC().Add(time.Hour)
-	site := Site{Name: "sample", Workspace: owner, Revision: "v1", Expires: &end, FooterMarkdown: "footer", Paths: map[string]bool{"index.html": true}}
+	site := Site{Name: "sample", DisplayName: "Team demo", Workspace: owner, Revision: "v1", Expires: &end, FooterMarkdown: "footer", Paths: map[string]bool{"index.html": true}}
 	err = c.update(t.Context(), func(i *index) error {
 		i.Sessions[digest("ok")] = session{user, end}
 		i.Teams["t1"] = Team{Owner: "local:alex", Members: map[string]bool{user: true}}

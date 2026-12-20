@@ -243,6 +243,23 @@ article:nth-child(3n) .tile {
   font-size: 15px;
   font-weight: 650;
 }
+.preview-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rename {
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  color: #647694;
+  background: transparent;
+  border: 0;
+}
+.rename:hover {
+  color: #2359dc;
+  background: #e6efff;
+}
 .name a:after {
   content: " ↗";
   color: #8395b2;
@@ -319,7 +336,7 @@ dialog p {
   font-size: 14px;
   margin-top: 8px;
 }
-form label {
+form label:not([hidden]) {
   display: block;
   font-size: 14px;
   font-weight: 550;

@@ -82,6 +82,7 @@ sys.stdout.buffer.write(b.getvalue())
     await page.fill("input[type=search]", "");
     await page.click("#new");
     await page.fill("[name=slug]", "new-feature");
+    await page.fill("#publish [name=displayName]", "Über uns & Team");
     const publish = async (title) => {
       await page.setInputFiles("[name=archive]", {
         name: "dist.zip",
@@ -94,6 +95,22 @@ sys.stdout.buffer.write(b.getvalue())
     };
     await publish("First");
     const row = page.locator("article").filter({ hasText: "new-feature" });
+    assert.equal(await row.locator("a").textContent(), "Über uns & Team");
+    for (const query of ["ÜBER UNS", "new-feature"]) {
+      await page.fill("input[type=search]", query);
+      assert.equal(await page.locator("article").count(), 1);
+    }
+    await page.fill("input[type=search]", "");
+    const rename = async (value) => {
+      await row.locator(".rename").click();
+      await page.fill("#rename input", value);
+      await page.click("#rename .primary");
+      await row
+        .locator("a")
+        .filter({ hasText: value || "new-feature" })
+        .waitFor();
+    };
+    await rename("Team <Beta>");
     for (const [ttl, label] of [
       ["0", "Never"],
       ["24h", /In (23h|1d)/],
@@ -123,7 +140,12 @@ sys.stdout.buffer.write(b.getvalue())
       assert.equal(await links.first().textContent(), "Custom");
     }
     await row.locator("[title=Replace]").click();
+    assert.equal(await page.locator("#new-display-name").isVisible(), false);
     await publish("Second");
+    await page.reload();
+    assert.equal(await row.locator("a").textContent(), "Team <Beta>");
+    await rename("");
+    assert.equal(await row.locator("a").getAttribute("href"), url);
     await preview.reload();
     assert.equal(await preview.textContent("h1"), "Second");
     if (env.TEST_FOOTER) {

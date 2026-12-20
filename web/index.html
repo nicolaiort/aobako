@@ -19,7 +19,7 @@
 <footer>Public links · Anyone with the URL can view a preview.</footer>
 </main>
 <template id="row"><article class="row">
-<div class="name"><span class="tile"></span><div><a target="_blank" rel="noopener noreferrer"></a><div class="url"></div></div></div>
+<div class="name"><span class="tile"></span><div><div class="preview-title"><a target="_blank" rel="noopener noreferrer"></a><button class="rename" title="Edit display name" aria-label="Edit display name"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 16 16 4a3 3 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button></div><div class="url"></div></div></div>
 <div class="size"></div><time></time><button class="expiry"><span></span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 6 5 5 5-5"/></svg></button>
 <div class="actions"><button aria-label="Copy URL" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4Q15 2 13 2H5Q2 2 2 5V13Q2 15 5 15"/></svg></button>
 <button aria-label="Replace" title="Replace"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg></button>
@@ -42,11 +42,19 @@
 </dialog>
 <dialog id="create"><h2>New team workspace</h2><form data-action="create"><label>Team name<input required maxlength="50" placeholder="Design"></label><p role="alert"></p><div class="buttons"><button class="cancel" type="button">Cancel</button><button class="primary">Create team</button></div></form></dialog>
 <dialog id="upload"><form id="publish"><h2>New preview</h2>
+<label id="new-display-name">Display name (optional)<input name="displayName" maxlength="80" placeholder="Checkout redesign"></label>
 <label>Subdomain<input name="slug" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]{0,61}[a-z0-9])?" placeholder="feature-42"></label>
 <p id="destination"></p>
 <label class="drop"><strong>Choose a ZIP or drop it here</strong><span>index.html at the root · 64 MiB max</span><input type="file" name="archive" accept=".zip" required></label>
 <label>Expires after<select name="ttl"><option value="24h">1 day</option><option value="168h" selected>7 days</option><option value="720h">30 days</option><option value="0">Never</option></select></label>
 <p class="error" role="alert"></p><div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Publish preview</button></div></form></dialog>
+<dialog id="rename"><form>
+<h2>Edit display name</h2><p id="rename-host"></p>
+<label>Display name<input name="displayName" maxlength="80" autofocus></label>
+<p>Only shown in the workspace. Leave blank to show the subdomain.</p>
+<p role="alert"></p>
+<div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div>
+</form></dialog>
 <dialog id="expiry-editor"><form>
 <h2>Change expiration</h2><p id="expiry-site"></p>
 <label>New expiration<select name="duration" required><option value="">Choose a duration</option></select></label>

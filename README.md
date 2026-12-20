@@ -32,6 +32,8 @@ Open [localhost:8080](http://localhost:8080) and sign in as `admin`. The default
 
 Each account starts in a personal workspace. Select **New team** to create a shared workspace, then **Manage access** to add existing accounts by ID (for example `local:alex` or `oidc:alex@example.org`). The creator owns the team. Members can list, upload, replace and delete team previews. Only the owner can change membership and manage deployment tokens.
 
+Give a preview an optional **Display name** when publishing or use the pencil beside its title later. Search matches both the display name and the subdomain. Clearing the name restores the subdomain as the title. Display names are workspace metadata and do not change the public URL. Uploads preserve the name unless you pass `?displayName=...`.
+
 Choose **Move to workspace** on a preview to transfer it to another workspace you belong to. The button appears when you have at least two workspaces. Check the new public URL before confirming. The old link stops working and the destination workspace gains control of the preview. Files, expiration and footer are preserved. If the subdomain is taken, choose a different one in the dialog.
 
 ![Team membership and deployment tokens](docs/team.png)
@@ -75,6 +77,7 @@ Open [pr-42.localhost:8080](http://pr-42.localhost:8080). Repeat the PUT after e
 | POST | `/api/sites` | Publish with a generated name |
 | PUT | `/api/sites/{name}` | Create or replace the entire site. Send `If-None-Match: *` for create-only mode |
 | POST | `/api/sites/{name}/move` | Session only. Send JSON with destination `Workspace`, new `Name` and current `Revision`. Returns the moved site, 409 for a name conflict or 412 for a changed revision |
+| PUT | `/api/sites/{name}/display-name` | Send a single line of UTF-8 text (up to 80 characters) or an empty body to clear the display name |
 | PUT | `/api/sites/{name}/expiry?ttl=24h` | Reset expiration from now for an active preview. Set `ttl=0` to remove expiration |
 | PUT | `/api/sites/{name}/footer` | Send raw Markdown to replace the project footer or an empty body to restore the default |
 | GET | `/api/sites` | List active sites, newest first |
@@ -154,7 +157,7 @@ Replace `<owner>` with the lowercase GitHub owner. Create the Secret as describe
 Build the image and push to your registry. Replace the example host, image and TLS secret below. Create DNS records for both the dashboard and the wildcard pointing to your ingress controller. The TLS certificate must cover both names. Preserve the Host header and allow ZIP request bodies up to 64 MiB at the proxy.
 
 ```bash
-image=registry.example.com/aobako:0.4.0
+image=registry.example.com/aobako:0.5.0
 podman build -t "$image" .
 podman push "$image"
 kubectl create secret generic aobako \
