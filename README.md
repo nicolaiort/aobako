@@ -72,6 +72,7 @@ Open [pr-42.localhost:8080](http://pr-42.localhost:8080). Repeat the PUT after e
 | --- | --- | --- |
 | POST | `/api/sites` | Publish with a generated name |
 | PUT | `/api/sites/{name}` | Create or replace the entire site. Send `If-None-Match: *` for create-only mode |
+| PUT | `/api/sites/{name}/expiry?ttl=24h` | Reset expiration from now for an active preview. Set `ttl=0` to remove expiration |
 | PUT | `/api/sites/{name}/footer` | Send raw Markdown to replace the project footer or an empty body to restore the default |
 | GET | `/api/sites` | List active sites, newest first |
 | DELETE | `/api/sites/{name}` | Take a site offline and queue its files for deletion |
@@ -150,7 +151,7 @@ Replace `<owner>` with the lowercase GitHub owner. Create the Secret as describe
 Build the image and push to your registry. Replace the example host, image and TLS secret below. Create DNS records for both the dashboard and the wildcard pointing to your ingress controller. The TLS certificate must cover both names. Preserve the Host header and allow ZIP request bodies up to 64 MiB at the proxy.
 
 ```bash
-image=registry.example.com/aobako:0.2.0
+image=registry.example.com/aobako:0.3.0
 podman build -t "$image" .
 podman push "$image"
 kubectl create secret generic aobako \

@@ -192,7 +192,7 @@ dialog,
 }
 .row {
   display: grid;
-  grid-template-columns: minmax(0, 2.4fr) 1fr 1fr 0.95fr 158px;
+  grid-template-columns: minmax(0, 2.4fr) 1fr 1fr minmax(90px, 0.95fr) 158px;
   align-items: center;
   gap: 12px;
   padding: 19px 24px;
@@ -256,9 +256,17 @@ footer,
   font-size: 13px;
 }
 .expiry {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  border: 0;
   justify-self: start;
   background: #e5f7f0;
   color: #107660;
+}
+.expiry:hover {
+  outline: 1px solid currentColor;
 }
 .expiry.soon {
   background: #fff1dc;

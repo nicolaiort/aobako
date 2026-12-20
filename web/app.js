@@ -73,14 +73,19 @@ if ($("#sites")) {
         relative(Date.now() - Date.parse(site.Updated)) + " ago";
       find("time").title = new Date(site.Updated).toLocaleString();
       const left = Date.parse(site.Expires) - Date.now();
-      find(".expiry").textContent = site.Expires
+      const expiry = find(".expiry");
+      const date = site.Expires
+        ? new Date(site.Expires).toLocaleString()
+        : "Never";
+      expiry.querySelector("span").textContent = site.Expires
         ? "In " + relative(left)
         : "Never";
-      if (site.Expires) {
-        find(".expiry").title = new Date(site.Expires).toLocaleString();
-        find(".expiry").classList.toggle("soon", left < 86400000);
-      }
-      const [copy, replace, footer, del] = row.querySelectorAll("button");
+      expiry.title = "Change expiration · " + date;
+      expiry.setAttribute("aria-label", site.Name + " · " + expiry.title);
+      expiry.classList.toggle("soon", left < 86400000);
+      expiry.onclick = () => editExpiry(site, date);
+      const [copy, replace, footer, del] =
+        row.querySelectorAll(".actions button");
       copy.onclick = async () => {
         try {
           await navigator.clipboard.writeText(site.URL);
@@ -126,6 +131,37 @@ if ($("#sites")) {
     } catch (e) {
       $("#sites").textContent = "Failed to load previews. " + e.message;
     }
+  }
+  const expiryForm = $("#expiry-editor form");
+  const duration = expiryForm.elements.duration;
+  for (const option of ttl.options) {
+    duration.add(new Option(option.text, option.value));
+  }
+  function editExpiry(site, date) {
+    const dialog = $("#expiry-editor");
+    const message = expiryForm.querySelector('[role="alert"]');
+    $("#expiry-site").textContent =
+      new URL(site.URL).host + " · Expires: " + date;
+    duration.value = "";
+    message.textContent = "";
+    expiryForm.onsubmit = async (event) => {
+      event.preventDefault();
+      const save = expiryForm.querySelector(".primary");
+      save.disabled = true;
+      try {
+        await api("/" + site.Name + "/expiry?ttl=" + duration.value, {
+          method: "PUT",
+        });
+        dialog.close();
+        await refresh();
+        notify("Expiration updated");
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    };
+    dialog.showModal();
   }
   function editFooter(site) {
     const dialog = $("#footer-editor");

@@ -20,7 +20,7 @@
 </main>
 <template id="row"><article class="row">
 <div class="name"><span class="tile"></span><div><a target="_blank" rel="noopener noreferrer"></a><div class="url"></div></div></div>
-<div class="size"></div><time></time><span class="expiry"></span>
+<div class="size"></div><time></time><button class="expiry"><span></span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 6 5 5 5-5"/></svg></button>
 <div class="actions"><button aria-label="Copy URL" title="Copy URL"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5V4Q15 2 13 2H5Q2 2 2 5V13Q2 15 5 15"/></svg></button>
 <button aria-label="Replace" title="Replace"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v4q0 2 2 2h14q2 0 2-2v-4"/></svg></button>
 <button aria-label="Edit footer" title="Edit footer"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 14h18M8 17h8"/></svg></button>
@@ -46,6 +46,13 @@
 <label class="drop"><strong>Choose a ZIP or drop it here</strong><span>index.html at the root · 64 MiB max</span><input type="file" name="archive" accept=".zip" required></label>
 <label>Expires after<select name="ttl"><option value="24h">1 day</option><option value="168h" selected>7 days</option><option value="720h">30 days</option><option value="0">Never</option></select></label>
 <p class="error" role="alert"></p><div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Publish preview</button></div></form></dialog>
+<dialog id="expiry-editor"><form>
+<h2>Change expiration</h2><p id="expiry-site"></p>
+<label>New expiration<select name="duration" required><option value="">Choose a duration</option></select></label>
+<p>The new duration starts when you save.</p>
+<p role="alert"></p>
+<div class="buttons"><button type="button" class="cancel">Cancel</button><button class="primary">Save</button></div>
+</form></dialog>
 <dialog id="footer-editor"><form id="edit-footer">
 <h2>Edit footer</h2><p id="footer-site"></p>
 <label>Project Markdown<textarea rows="5" maxlength="4096" name="markdown" placeholder="Leave empty to use the default"></textarea></label>

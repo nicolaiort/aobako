@@ -119,23 +119,7 @@ func (a *app) setFooter(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 400)
 		return
 	}
-	err = a.update(r.Context(), func(i *index) error {
-		id, err := a.access(i, r)
-		if err != nil {
-			return err
-		}
-		host := i.prefix(id) + r.PathValue("name")
-		site, ok := i.Sites[host]
-		if !ok || site.Workspace != id || site.expired() {
-			return problem(404)
-		}
+	a.editSite(w, r, func(site *Site) {
 		site.FooterMarkdown = markdown
-		i.Sites[host] = site
-		return nil
 	})
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

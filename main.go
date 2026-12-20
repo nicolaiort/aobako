@@ -118,6 +118,7 @@ func (a *app) handler() http.Handler {
 	m.HandleFunc("PUT /api/sites/{name}", a.publish)
 	m.HandleFunc("POST /api/sites", a.publish)
 	m.HandleFunc("DELETE /api/sites/{name}", a.deleteSite)
+	m.HandleFunc("PUT /api/sites/{name}/expiry", a.setExpiry)
 	m.HandleFunc("PUT /api/sites/{name}/footer", a.setFooter)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -264,6 +265,47 @@ func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
+func (a *app) editSite(w http.ResponseWriter, r *http.Request, edit func(*Site)) {
+	err := a.update(r.Context(), func(i *index) error {
+		id, err := a.access(i, r)
+		if err != nil {
+			return err
+		}
+		host := i.prefix(id) + r.PathValue("name")
+		site, ok := i.Sites[host]
+		if !ok || site.Workspace != id || site.expired() {
+			return problem(404)
+		}
+		edit(&site)
+		i.Sites[host] = site
+		return nil
+	})
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func expiry(start time.Time, ttl time.Duration) *time.Time {
+	if ttl == 0 {
+		return nil
+	}
+	end := start.Add(ttl)
+	return &end
+}
+
+func (a *app) setExpiry(w http.ResponseWriter, r *http.Request) {
+	ttl, err := time.ParseDuration(r.URL.Query().Get("ttl"))
+	if err != nil || ttl < 0 {
+		http.Error(w, "Invalid TTL", 400)
+		return
+	}
+	a.editSite(w, r, func(site *Site) {
+		site.Expires = expiry(time.Now().UTC(), ttl)
+	})
+}
+
 var reserved = regexp.MustCompile("^[ut][a-z0-9]+--")
 
 func (a *app) publish(w http.ResponseWriter, r *http.Request) {
@@ -325,10 +367,7 @@ func (a *app) publish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.Updated = time.Now().UTC()
-	if ttl > 0 {
-		t := s.Updated.Add(ttl)
-		s.Expires = &t
-	}
+	s.Expires = expiry(s.Updated, ttl)
 	// Re-check membership and preconditions under the same lock as publication.
 	var denied error
 	writeErr := err

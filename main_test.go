@@ -74,7 +74,37 @@ func TestLifecycle(t *testing.T) {
 	check("PUT", api+"/pr-42", data, false, 401)
 	check("PUT", api+"/Invalid", data, true, 400)
 	check("PUT", api+"/pr-42?ttl=-1h", data, true, 400)
-	check("PUT", api+"/pr-42", data, true, 200)
+	var original Site
+	if err := json.Unmarshal([]byte(check("PUT", api+"/pr-42", data, true, 200)), &original); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := api + "/pr-42/expiry"
+	check("PUT", endpoint+"?ttl=24h", nil, false, 401)
+	for _, query := range []string{"", "?ttl=-1h", "?ttl=bad"} {
+		check("PUT", endpoint+query, nil, true, 400)
+	}
+	listed := func() Site {
+		t.Helper()
+		var sites []Site
+		if err := json.Unmarshal([]byte(check("GET", api, nil, true, 200)), &sites); err != nil || len(sites) != 1 {
+			t.Fatalf("unexpected site list: %v, %v", sites, err)
+		}
+		return sites[0]
+	}
+	before := time.Now()
+	check("PUT", endpoint+"?ttl=24h", nil, true, 204)
+	a = start()
+	got := listed()
+	if got.Expires == nil || got.Expires.Before(before.Add(24*time.Hour)) || got.Expires.After(time.Now().Add(24*time.Hour)) {
+		t.Fatalf("unexpected expiration: %v", got.Expires)
+	}
+	if got.Revision != original.Revision || !got.Updated.Equal(original.Updated) {
+		t.Fatal("expiration change modified deployment")
+	}
+	check("PUT", endpoint+"?ttl=0", nil, true, 204)
+	if listed().Expires != nil {
+		t.Fatal("expiration not cleared")
+	}
 	a = start()
 	check("GET", site+"assets/main.js", nil, false, 200)
 	check("GET", site+"api/sites", nil, true, 404)
@@ -96,6 +126,7 @@ func TestLifecycle(t *testing.T) {
 	}
 	a = start()
 	check("GET", s.URL+"/", nil, false, 404)
+	check("PUT", api+"/"+s.Name+"/expiry?ttl=0", nil, true, 404)
 	a.clean()
 	a.clean()
 	entries, err := os.ReadDir(dir.file("objects"))

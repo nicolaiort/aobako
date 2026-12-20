@@ -94,6 +94,15 @@ sys.stdout.buffer.write(b.getvalue())
     };
     await publish("First");
     const row = page.locator("article").filter({ hasText: "new-feature" });
+    for (const [ttl, label] of [
+      ["0", "Never"],
+      ["24h", /In (23h|1d)/],
+    ]) {
+      await row.locator(".expiry").click();
+      await page.selectOption("#expiry-editor select", ttl);
+      await page.click("#expiry-editor .primary");
+      await row.locator(".expiry").filter({ hasText: label }).waitFor();
+    }
     const link = row.locator("a");
     const url = await link.getAttribute("href");
     const preview = await context.newPage();
