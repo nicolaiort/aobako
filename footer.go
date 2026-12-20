@@ -10,7 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/v2/parser"
+	goldhtml "github.com/yuin/goldmark/v2/renderer/html"
 	"golang.org/x/net/html"
 )
 
@@ -26,7 +27,9 @@ func renderFooter(markdown string) (template.HTML, error) {
 		return "", nil
 	}
 	var raw bytes.Buffer
-	if err := goldmark.Convert([]byte(markdown), &raw); err != nil {
+	source := []byte(markdown)
+	doc := parser.New().Parse(source)
+	if err := goldhtml.New().Render(&raw, source, doc); err != nil {
 		return "", err
 	}
 	z := html.NewTokenizer(&raw)
